@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MedMind Tracker — Exploración</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0a0a0f; color: #c0c0c0; font-family: 'Courier New', monospace; overflow: hidden; }
+
+    #overlay {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0,0,0,0.92);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    #overlay span { font-size: 1.2em; color: #667; letter-spacing: 4px; }
+    #overlay.hidden { display: none; }
+
+    #tracker-view {
+      display: flex; height: 100vh; width: 100vw;
+    }
+
+    /* Panel izquierdo: tracker grid */
+    #grid-panel {
+      flex: 1; padding: 16px; overflow-y: auto;
+    }
+    #grid-panel h2 { color: #556; font-size: 13px; margin-bottom: 10px; letter-spacing: 3px; }
+
+    .pattern-block {
+      margin-bottom: 20px;
+      border: 1px solid #1a1a2a;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .pattern-header {
+      background: #12121e;
+      padding: 6px 12px;
+      font-size: 11px;
+      color: #778;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .pattern-header .name { color: #99aacc; font-weight: bold; }
+    .pattern-header .info { color: #556; }
+
+    .track-row {
+      display: flex;
+      border-bottom: 1px solid #0e0e18;
+      font-size: 12px;
+    }
+    .track-row:nth-child(4n+1) { background: #0e0e16; }
+    .track-row:hover { background: #15152a; }
+    .track-row.playing { background: #1a1a3a; }
+
+    .step-num {
+      width: 28px; text-align: right; padding: 3px 6px 3px 0;
+      color: #334; font-size: 10px;
+    }
+    .track-cell {
+      width: 80px; padding: 3px 6px;
+      border-left: 1px solid #0e0e18;
+      color: #667;
+    }
+    .track-cell.has-note { color: #aabbdd; }
+    .track-cell.ch1 { color: #7799cc; }
+    .track-cell.ch2 { color: #cc9977; }
+    .track-cell.ch3 { color: #77cc99; }
+    .track-cell.ch4 { color: #cc77aa; }
+
+    /* Panel derecho: controles y estado */
+    #control-panel {
+      width: 280px;
+      background: #0c0c14;
+      border-left: 1px solid #1a1a2a;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    #control-panel h3 {
+      color: #556; font-size: 11px; letter-spacing: 2px;
+      margin: 16px 0 8px 0;
+    }
+    #control-panel h3:first-child { margin-top: 0; }
+
+    .ctrl-row {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 6px; font-size: 12px;
+    }
+    .ctrl-row label { color: #778; }
+    .ctrl-row input[type=range] { width: 120px; }
+    .ctrl-row .val { color: #99aacc; width: 40px; text-align: right; }
+
+    button.transport {
+      background: #1a1a2e; border: 1px solid #2a2a4a; color: #99aacc;
+      padding: 8px 16px; margin: 4px; cursor: pointer; font-family: inherit;
+      font-size: 12px; border-radius: 3px;
+    }
+    button.transport:hover { background: #2a2a4e; }
+    button.transport.active { background: #2a3a5a; border-color: #4a5a8a; }
+
+    #now-playing {
+      margin-top: 12px; padding: 10px;
+      background: #0e0e1a; border-radius: 4px;
+      font-size: 11px; color: #556;
+    }
+    #now-playing .scene { color: #99aacc; font-size: 13px; }
+    #now-playing .step { color: #667; }
+
+    #scope {
+      width: 100%; height: 80px;
+      background: #08080e; border-radius: 4px;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="overlay"><span>CLICK PARA COMENZAR</span></div>
+
+<div id="tracker-view">
+  <div id="grid-panel">
+    <h2>MEDMIND TRACKER</h2>
+    <div id="patterns"></div>
+  </div>
+
+  <div id="control-panel">
+    <h3>TRANSPORTE</h3>
+    <div style="text-align:center;">
+      <button class="transport" id="btn-play">PLAY</button>
+      <button class="transport" id="btn-stop">STOP</button>
+      <button class="transport" id="btn-gen">GENERAR</button>
+    </div>
+    <h3>PRESETS</h3>
+    <div style="text-align:center;">
+      <button class="transport" id="btn-preset-mm">MEDITATIVE MIND</button>
+      <button class="transport" id="btn-preset-eno">AMBIENT ENO</button>
+      <button class="transport" id="btn-preset-deep">DEEP EARTH</button>
+    </div>
+
+    <div id="now-playing">
+      <div class="scene">— esperando —</div>
+      <div class="step"></div>
+    </div>
+
+    <h3>TEMPO</h3>
+    <div class="ctrl-row">
+      <label>BPM</label>
+      <input type="range" id="bpm" min="20" max="120" value="40">
+      <span class="val" id="bpm-val">40</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Swing</label>
+      <input type="range" id="swing" min="0" max="80" value="20">
+      <span class="val" id="swing-val">20%</span>
+    </div>
+
+    <h3>SINTESIS</h3>
+    <div class="ctrl-row">
+      <label>Volumen</label>
+      <input type="range" id="master-vol" min="0" max="100" value="45">
+      <span class="val" id="master-vol-val">0.45</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Decay</label>
+      <input type="range" id="note-decay" min="1" max="20" value="8">
+      <span class="val" id="note-decay-val">8s</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Reverb</label>
+      <input type="range" id="reverb-mix" min="0" max="100" value="75">
+      <span class="val" id="reverb-mix-val">75%</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Warmth</label>
+      <input type="range" id="warmth" min="0" max="100" value="65">
+      <span class="val" id="warmth-val">0.65</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Armonía</label>
+      <input type="range" id="harmony" min="0" max="100" value="40">
+      <span class="val" id="harmony-val">40%</span>
+    </div>
+
+    <h3>DRONE (zanfona)</h3>
+    <div class="ctrl-row">
+      <label>Drone vol</label>
+      <input type="range" id="drone-vol" min="0" max="100" value="12">
+      <span class="val" id="drone-vol-val">0.12</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Fifth</label>
+      <input type="range" id="fifth-vol" min="0" max="100" value="40">
+      <span class="val" id="fifth-vol-val">0.40</span>
+    </div>
+
+    <h3>GENERADOR</h3>
+    <div class="ctrl-row">
+      <label>Canales</label>
+      <input type="range" id="num-channels" min="1" max="4" value="3">
+      <span class="val" id="num-channels-val">3</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Densidad</label>
+      <input type="range" id="density" min="10" max="90" value="40">
+      <span class="val" id="density-val">40%</span>
+    </div>
+    <div class="ctrl-row">
+      <label>Patrones</label>
+      <input type="range" id="num-patterns" min="2" max="12" value="6">
+      <span class="val" id="num-patterns-val">6</span>
+    </div>
+
+    <canvas id="scope"></canvas>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  MEDMIND TRACKER — Exploración de patrones generativos
+//  Concepto: tracker + zanfona + síntesis meditativa
+// ============================================================
+
+// --- Escala y notas ---
+// Pentatónica sobre base 54Hz (sub-octava de 432)
+const BASE_HZ = 54;
+const SCALE_RATIOS = [
+  // 3 octavas de pentatónica
+  0.5,                                          // octava abajo
+  1, 9/8, 5/4, 3/2, 5/3,                       // octava 0
+  2, 2*9/8, 2*5/4, 2*3/2, 2*5/3,               // octava 1
+  4, 4*9/8, 4*5/4, 4*3/2, 4*5/3,               // octava 2
+];
+
+// Nombres para display
+const NOTE_NAMES = [
+  'C-1',
+  'C0','D0','E0','G0','A0',
+  'C1','D1','E1','G1','A1',
+  'C2','D2','E2','G2','A2',
+];
+
+// Intervalos consonantes para armonía
+const HARM_INTERVALS = [5/4, 3/2, 2, 5/3, 4/3];
+
+// --- Estado global ---
+var ctx = null;
+var playing = false;
+var currentStep = 0;
+var currentPattern = 0;
+var stepTimer = null;
+var patterns = [];
+var sequence = [];      // orden de patrones para reproducir
+var analyser = null;
+
+// --- Configuración ---
+var CFG = {
+  bpm: 40,
+  swing: 0.20,
+  masterVol: 0.45,
+  noteDecay: 8,
+  reverbMix: 0.75,
+  warmth: 0.65,
+  harmony: 0.40,
+  droneVol: 0.12,
+  fifthVol: 0.40,
+  numChannels: 3,
+  density: 0.40,
+  numPatterns: 6,
+  stepsPerPattern: 16,
+};
+
+// --- Nodos de audio ---
+var masterGain, reverbNode, dryGain, wetGain, warmFilter, limiter;
+var droneCarrier, droneSub, droneFifth, droneGain;
+
+// ============================================================
+//  PRESETS — Patrones compuestos a mano
+// ============================================================
+
+// n = null (silencio), {idx, vel} = nota
+// idx: 0=C-1, 1=C0, 2=D0, 3=E0, 4=G0, 5=A0, 6=C1, 7=D1, 8=E1, 9=G1, 10=A1, 11=C2, 12=D2, 13=E2, 14=G2, 15=A2
+var n = null;
+
+var PRESET_MEDITATIVE_MIND = {
+  cfg: { bpm: 30, swing: 0.15, masterVol: 0.50, noteDecay: 12, reverbMix: 0.80, warmth: 0.72, harmony: 0.35, droneVol: 0.14, fifthVol: 0.35 },
+  patterns: [
+    // P1: DESPERTAR — solo fundamental, espaciado, como el primer golpe al cuenco
+    { name: 'Despertar', detune: 0, channels: [
+      // CH1: fundamental grave, muy espaciado
+      [{idx:1,vel:0.9},n,n,n, n,n,n,n, {idx:1,vel:0.6},n,n,n, n,n,n,n],
+      // CH2: octava arriba, eco del fundamental
+      [n,n,n,n, n,n,{idx:6,vel:0.3},n, n,n,n,n, n,n,n,n],
+      // CH3: silencio total — solo el drone respira
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+    // P2: APERTURA — el cuenco empieza a cantar, pentatónica baja
+    { name: 'Apertura', detune: 0, channels: [
+      [{idx:1,vel:0.8},n,n,{idx:3,vel:0.5}, n,n,n,n, {idx:4,vel:0.7},n,n,n, {idx:1,vel:0.4},n,n,n],
+      [n,n,n,n, {idx:6,vel:0.3},n,n,n, n,n,n,{idx:8,vel:0.25}, n,n,n,n],
+      [n,n,n,n, n,n,n,n, {idx:0,vel:0.4},n,n,n, n,n,n,n],
+    ]},
+    // P3: CANTO — melodía pentatónica clara, call & response entre canales
+    { name: 'Canto', detune: 204, channels: [
+      // CH1: frase ascendente C-E-G, luego descenso
+      [{idx:1,vel:0.7},n,{idx:3,vel:0.6},n, {idx:4,vel:0.8},n,n,n, {idx:3,vel:0.5},n,{idx:2,vel:0.5},n, {idx:1,vel:0.6},n,n,n],
+      // CH2: respuesta una octava arriba, desplazada
+      [n,n,n,n, n,{idx:6,vel:0.35},n,{idx:8,vel:0.3}, n,n,n,n, n,{idx:9,vel:0.3},n,{idx:6,vel:0.25}],
+      // CH3: bajo profundo que ancla
+      [{idx:0,vel:0.5},n,n,n, n,n,n,n, {idx:0,vel:0.4},n,n,n, n,n,n,n],
+    ]},
+    // P4: CORAZON — el 8f modo, cluster cálido, todo en la zona media
+    { name: 'Corazon', detune: 386, channels: [
+      [{idx:4,vel:0.7},n,n,n, {idx:5,vel:0.6},n,n,{idx:4,vel:0.4}, n,n,n,n, {idx:3,vel:0.5},n,n,n],
+      [n,{idx:9,vel:0.3},n,n, n,n,{idx:10,vel:0.3},n, n,{idx:8,vel:0.25},n,n, n,n,n,n],
+      [n,n,n,n, {idx:1,vel:0.35},n,n,n, n,n,n,n, {idx:1,vel:0.3},n,n,n],
+    ]},
+    // P5: SILENCIO — casi nada, solo ecos fantasma
+    { name: 'Silencio', detune: 0, channels: [
+      [n,n,n,n, n,n,n,n, {idx:1,vel:0.3},n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,{idx:6,vel:0.15},n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+    // P6: VUELO — shimmer alto, notas brillantes espaciadas
+    { name: 'Vuelo', detune: 702, channels: [
+      [n,n,{idx:6,vel:0.5},n, n,n,n,n, n,n,{idx:8,vel:0.6},n, n,n,n,n],
+      [{idx:11,vel:0.3},n,n,n, n,n,n,n, {idx:13,vel:0.25},n,n,n, n,n,n,{idx:11,vel:0.2}],
+      [{idx:1,vel:0.4},n,n,n, n,n,n,n, {idx:1,vel:0.3},n,n,n, n,n,n,n],
+    ]},
+    // P7: PROFUNDIDAD — todo grave, mystery tibetano
+    { name: 'Profundidad', detune: -204, channels: [
+      [{idx:0,vel:0.8},n,n,n, n,n,{idx:1,vel:0.5},n, n,n,n,n, {idx:0,vel:0.6},n,n,n],
+      [n,n,n,{idx:2,vel:0.3}, n,n,n,n, n,n,n,{idx:3,vel:0.25}, n,n,n,n],
+      [n,n,n,n, {idx:0,vel:0.5},n,n,n, n,n,n,n, n,n,{idx:0,vel:0.3},n],
+    ]},
+    // P8: MAREA — todo crece, más notas, momento culminante
+    { name: 'Marea', detune: 498, channels: [
+      [{idx:1,vel:0.9},n,{idx:3,vel:0.6},n, {idx:4,vel:0.8},n,{idx:5,vel:0.7},n, {idx:4,vel:0.6},n,{idx:3,vel:0.5},n, {idx:1,vel:0.7},n,n,n],
+      [n,{idx:6,vel:0.4},n,{idx:8,vel:0.35}, n,{idx:9,vel:0.4},n,{idx:10,vel:0.35}, n,{idx:8,vel:0.3},n,n, {idx:6,vel:0.3},n,n,n],
+      [{idx:0,vel:0.5},n,n,n, {idx:0,vel:0.4},n,n,n, {idx:1,vel:0.45},n,n,n, {idx:0,vel:0.5},n,n,n],
+    ]},
+  ],
+  // Secuencia: viaje intencional con repeticiones para memoria
+  sequence: [0, 0, 1, 1, 2, 4, 3, 3, 5, 4, 6, 6, 7, 2, 3, 4],
+};
+
+var PRESET_AMBIENT_ENO = {
+  cfg: { bpm: 24, swing: 0.10, masterVol: 0.40, noteDecay: 16, reverbMix: 0.90, warmth: 0.60, harmony: 0.50, droneVol: 0.08, fifthVol: 0.25 },
+  patterns: [
+    // Eno: notas aisladas con MUCHO espacio, la reverb hace el trabajo
+    { name: 'Aire I', detune: 0, channels: [
+      [{idx:6,vel:0.5},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,{idx:11,vel:0.3},n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+    { name: 'Aire II', detune: 702, channels: [
+      [n,n,n,n, n,n,{idx:8,vel:0.45},n, n,n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, {idx:13,vel:0.25},n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+    { name: 'Aire III', detune: 386, channels: [
+      [n,n,n,n, {idx:4,vel:0.5},n,n,n, n,n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, {idx:9,vel:0.3},n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+    { name: 'Vacio', detune: 204, channels: [
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, {idx:6,vel:0.2},n,n,n, n,n,n,n],
+    ]},
+    { name: 'Eco', detune: 0, channels: [
+      [n,n,n,n, n,n,n,n, {idx:3,vel:0.4},n,n,n, n,n,n,n],
+      [{idx:8,vel:0.25},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+  ],
+  sequence: [0, 3, 1, 3, 2, 3, 4, 3, 0, 1, 3, 2, 4, 3, 3, 3],
+};
+
+var PRESET_DEEP_EARTH = {
+  cfg: { bpm: 22, swing: 0.25, masterVol: 0.55, noteDecay: 14, reverbMix: 0.70, warmth: 0.80, harmony: 0.20, droneVol: 0.20, fifthVol: 0.45 },
+  patterns: [
+    // Todo en la zona grave, como estar dentro de la tierra
+    { name: 'Raiz', detune: 0, channels: [
+      [{idx:0,vel:0.9},n,n,n, n,n,n,n, {idx:1,vel:0.7},n,n,n, n,n,n,n],
+      [n,n,n,n, {idx:0,vel:0.5},n,n,n, n,n,n,n, {idx:0,vel:0.4},n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+    { name: 'Piedra', detune: -204, channels: [
+      [{idx:1,vel:0.8},n,n,{idx:0,vel:0.5}, n,n,n,n, {idx:1,vel:0.6},n,n,n, n,{idx:2,vel:0.4},n,n],
+      [n,n,n,n, n,{idx:0,vel:0.4},n,n, n,n,n,n, n,n,n,{idx:0,vel:0.3}],
+      [{idx:0,vel:0.6},n,n,n, n,n,n,n, {idx:0,vel:0.5},n,n,n, n,n,n,n],
+    ]},
+    { name: 'Magma', detune: -102, channels: [
+      [{idx:0,vel:1.0},n,{idx:1,vel:0.6},n, {idx:2,vel:0.7},n,n,n, {idx:1,vel:0.5},n,{idx:0,vel:0.8},n, n,n,n,n],
+      [n,n,n,n, n,{idx:4,vel:0.3},n,n, n,n,n,n, {idx:3,vel:0.3},n,n,n],
+      [{idx:0,vel:0.7},n,n,n, {idx:0,vel:0.5},n,n,n, {idx:0,vel:0.6},n,n,n, {idx:0,vel:0.4},n,n,n],
+    ]},
+    { name: 'Caverna', detune: 0, channels: [
+      [n,n,n,n, n,n,n,n, {idx:0,vel:0.5},n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+      [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+    ]},
+  ],
+  sequence: [0, 0, 1, 0, 2, 1, 3, 0, 1, 2, 3, 0, 0, 3, 1, 3],
+};
+
+function loadPreset(preset) {
+  var wasPlaying = playing;
+  if (wasPlaying) stopPlayback();
+
+  // Aplicar configuración
+  Object.keys(preset.cfg).forEach(function(k) {
+    if (CFG.hasOwnProperty(k)) CFG[k] = preset.cfg[k];
+  });
+
+  // Cargar patrones
+  patterns = preset.patterns.map(function(p) {
+    return {
+      name: p.name,
+      detune: p.detune,
+      channels: p.channels.map(function(ch) {
+        return ch.map(function(note) {
+          return note ? { idx: note.idx, vel: note.vel } : null;
+        });
+      }),
+    };
+  });
+
+  // Cargar secuencia
+  sequence = preset.sequence.slice();
+
+  // Actualizar sliders
+  updateSlidersFromCFG();
+  renderPatterns();
+
+  if (wasPlaying || !ctx) {
+    if (!ctx) initAudio();
+    startPlayback();
+  }
+}
+
+function updateSlidersFromCFG() {
+  var map = {
+    'bpm': CFG.bpm,
+    'swing': Math.round(CFG.swing * 100),
+    'master-vol': Math.round(CFG.masterVol * 100),
+    'note-decay': CFG.noteDecay,
+    'reverb-mix': Math.round(CFG.reverbMix * 100),
+    'warmth': Math.round(CFG.warmth * 100),
+    'harmony': Math.round(CFG.harmony * 100),
+    'drone-vol': Math.round(CFG.droneVol * 100),
+    'fifth-vol': Math.round(CFG.fifthVol * 100),
+  };
+  Object.keys(map).forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.value = map[id];
+      el.dispatchEvent(new Event('input'));
+    }
+  });
+}
+
+// ============================================================
+//  GENERADOR DE PATRONES
+// ============================================================
+
+function generatePatterns() {
+  patterns = [];
+  var nPat = CFG.numPatterns;
+  var nCh = CFG.numChannels;
+  var steps = CFG.stepsPerPattern;
+
+  for (var p = 0; p < nPat; p++) {
+    var pattern = {
+      name: 'P' + (p + 1),
+      channels: [],
+      detune: 0,
+    };
+
+    // Cada patrón tiene un detune propio (intervalo musical)
+    var DETUNE_POOL = [0, 0, 204, 204, 386, 498, 702, 884, 1200, -204, 102, -102];
+    pattern.detune = DETUNE_POOL[Math.floor(Math.random() * DETUNE_POOL.length)];
+
+    // Generar un motivo base para coherencia dentro del patrón
+    var motifLen = 2 + Math.floor(Math.random() * 3); // 2-4 notas
+    var motif = [];
+    var lastIdx = 3 + Math.floor(Math.random() * 7); // empezar en rango medio
+    motif.push(lastIdx);
+    for (var m = 1; m < motifLen; m++) {
+      // Movimiento por pasos cercanos
+      var move = Math.floor(Math.random() * 3) - 1 + (Math.random() < 0.2 ? Math.floor(Math.random() * 3) - 1 : 0);
+      lastIdx = Math.max(0, Math.min(SCALE_RATIOS.length - 1, lastIdx + move));
+      motif.push(lastIdx);
+    }
+
+    for (var ch = 0; ch < nCh; ch++) {
+      var channel = [];
+      var chMotif = motif.slice();
+
+      // Canales superiores: transponer motivo
+      if (ch === 1) {
+        chMotif = chMotif.map(function(idx) { return Math.min(idx + 5, SCALE_RATIOS.length - 1); });
+      } else if (ch === 2) {
+        chMotif = chMotif.map(function(idx) { return Math.max(idx - 3, 0); });
+      } else if (ch === 3) {
+        chMotif = chMotif.map(function(idx) { return Math.min(idx + 7, SCALE_RATIOS.length - 1); });
+      }
+
+      var motifPos = 0;
+
+      for (var s = 0; s < steps; s++) {
+        var note = null;
+
+        // Densidad: probabilidad de que haya nota en este step
+        var shouldNote = Math.random() < CFG.density;
+
+        // Canal 0 (principal): más denso en beats fuertes
+        if (ch === 0 && (s % 4 === 0)) shouldNote = shouldNote || Math.random() < 0.7;
+
+        // Canales 1+: más esporádicos, contestan al principal
+        if (ch > 0) shouldNote = shouldNote && Math.random() < 0.6;
+
+        if (shouldNote) {
+          var noteIdx = chMotif[motifPos % chMotif.length];
+          motifPos++;
+
+          // Variación ocasional (20%): nota vecina en vez del motivo
+          if (Math.random() < 0.2) {
+            noteIdx = Math.max(0, Math.min(SCALE_RATIOS.length - 1,
+              noteIdx + Math.floor(Math.random() * 3) - 1));
+          }
+
+          var vel = 0.5 + Math.random() * 0.5; // velocidad 0.5-1.0
+          // Beats fuertes más loud
+          if (s % 4 === 0) vel = Math.min(1.0, vel * 1.2);
+          // Beat 1 del patrón: accent
+          if (s === 0 && ch === 0) vel = 1.0;
+
+          note = { idx: noteIdx, vel: vel };
+        }
+
+        channel.push(note);
+      }
+
+      pattern.channels.push(channel);
+    }
+
+    patterns.push(pattern);
+  }
+
+  // Generar secuencia de reproducción (orden de patrones con repeticiones)
+  sequence = [];
+  for (var i = 0; i < nPat; i++) {
+    sequence.push(i);
+    // 40% de repetir el patrón (refuerza la memoria)
+    if (Math.random() < 0.4) sequence.push(i);
+  }
+
+  renderPatterns();
+}
+
+// ============================================================
+//  RENDER VISUAL (tracker grid)
+// ============================================================
+
+function renderPatterns() {
+  var container = document.getElementById('patterns');
+  container.innerHTML = '';
+
+  patterns.forEach(function(pat, pIdx) {
+    var block = document.createElement('div');
+    block.className = 'pattern-block';
+    block.id = 'pattern-' + pIdx;
+
+    var header = document.createElement('div');
+    header.className = 'pattern-header';
+    var detuneName = pat.detune === 0 ? 'raiz' :
+      (pat.detune > 0 ? '+' : '') + pat.detune + 'ct';
+    header.innerHTML = '<span class="name">' + pat.name + '</span>' +
+      '<span class="info">' + detuneName + ' | ' + pat.channels.length + 'ch | ' +
+      CFG.stepsPerPattern + ' steps</span>';
+    block.appendChild(header);
+
+    for (var s = 0; s < CFG.stepsPerPattern; s++) {
+      var row = document.createElement('div');
+      row.className = 'track-row';
+      row.id = 'row-' + pIdx + '-' + s;
+
+      var num = document.createElement('span');
+      num.className = 'step-num';
+      num.textContent = (s + 1).toString().padStart(2, '0');
+      row.appendChild(num);
+
+      pat.channels.forEach(function(ch, chIdx) {
+        var cell = document.createElement('span');
+        cell.className = 'track-cell ch' + (chIdx + 1);
+        var note = ch[s];
+        if (note) {
+          cell.className += ' has-note';
+          var name = NOTE_NAMES[note.idx] || '???';
+          var velBar = Math.round(note.vel * 9);
+          cell.textContent = name + ' ' + velBar;
+        } else {
+          cell.textContent = '---';
+        }
+        row.appendChild(cell);
+      });
+
+      block.appendChild(row);
+    }
+
+    container.appendChild(block);
+  });
+}
+
+// ============================================================
+//  AUDIO ENGINE
+// ============================================================
+
+function initAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+  // Master chain
+  masterGain = ctx.createGain();
+  masterGain.gain.value = CFG.masterVol;
+
+  // Warm filter
+  warmFilter = ctx.createBiquadFilter();
+  warmFilter.type = 'lowpass';
+  warmFilter.frequency.value = 250 * Math.pow(20, 1 - CFG.warmth);
+  warmFilter.Q.value = 0.7;
+
+  // Reverb
+  reverbNode = createReverb(10, 1.5, 0.85);
+  dryGain = ctx.createGain();
+  dryGain.gain.value = 1 - CFG.reverbMix;
+  wetGain = ctx.createGain();
+  wetGain.gain.value = CFG.reverbMix;
+
+  // Limiter
+  limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.1;
+
+  // Analyser
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+
+  // Routing
+  warmFilter.connect(dryGain);
+  warmFilter.connect(wetGain);
+  wetGain.connect(reverbNode);
+  reverbNode.connect(masterGain);
+  dryGain.connect(masterGain);
+  masterGain.connect(analyser);
+  analyser.connect(limiter);
+  limiter.connect(ctx.destination);
+
+  // --- DRONE (zanfona) ---
+  droneGain = ctx.createGain();
+  droneGain.gain.value = CFG.droneVol;
+
+  droneCarrier = ctx.createOscillator();
+  droneCarrier.type = 'triangle';
+  droneCarrier.frequency.value = BASE_HZ;
+
+  droneSub = ctx.createOscillator();
+  droneSub.type = 'triangle';
+  droneSub.frequency.value = BASE_HZ / 2;
+  var dSubG = ctx.createGain();
+  dSubG.gain.value = 0.3;
+
+  droneFifth = ctx.createOscillator();
+  droneFifth.type = 'sine';
+  droneFifth.frequency.value = BASE_HZ * 1.5;
+  var dFifthG = ctx.createGain();
+  dFifthG.gain.value = CFG.fifthVol;
+
+  droneCarrier.connect(droneGain);
+  droneSub.connect(dSubG);
+  dSubG.connect(droneGain);
+  droneFifth.connect(dFifthG);
+  dFifthG.connect(droneGain);
+  droneGain.connect(warmFilter);
+
+  droneCarrier.start();
+  droneSub.start();
+  droneFifth.start();
+}
+
+function createReverb(duration, decay, darkness) {
+  var len = ctx.sampleRate * duration;
+  var buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (var ch = 0; ch < 2; ch++) {
+    var d = buf.getChannelData(ch);
+    for (var i = 0; i < len; i++) {
+      var t = i / ctx.sampleRate;
+      var env = Math.pow(1 - i / len, decay);
+      var dark = Math.exp(-t * darkness * 3);
+      d[i] = (Math.random() * 2 - 1) * env * dark;
+    }
+  }
+  var conv = ctx.createConvolver();
+  conv.buffer = buf;
+  return conv;
+}
+
+// ============================================================
+//  PLAY NOTE
+// ============================================================
+
+function playNote(noteIdx, velocity, detuneCents) {
+  if (!ctx) return;
+  var hz = BASE_HZ * SCALE_RATIOS[noteIdx];
+  var now = ctx.currentTime;
+  var vol = velocity * CFG.masterVol * 0.3;
+
+  // Oscilador principal
+  var osc = ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.value = hz;
+  osc.detune.value = detuneCents || 0;
+
+  // Envolvente
+  var env = ctx.createGain();
+  env.gain.setValueAtTime(0, now);
+  env.gain.linearRampToValueAtTime(vol, now + 0.05);
+  env.gain.setTargetAtTime(0, now + 0.3, CFG.noteDecay / 2.5);
+
+  osc.connect(env);
+  env.connect(warmFilter);
+
+  osc.start(now);
+  osc.stop(now + CFG.noteDecay * 3);
+
+  // Sub-armónico sutil
+  var sub = ctx.createOscillator();
+  sub.type = 'sine';
+  sub.frequency.value = hz / 2;
+  sub.detune.value = detuneCents || 0;
+  var subG = ctx.createGain();
+  subG.gain.setValueAtTime(0, now);
+  subG.gain.linearRampToValueAtTime(vol * 0.15, now + 0.1);
+  subG.gain.setTargetAtTime(0, now + 0.4, CFG.noteDecay / 2);
+  sub.connect(subG);
+  subG.connect(warmFilter);
+  sub.start(now);
+  sub.stop(now + CFG.noteDecay * 2);
+
+  // Armonía (si activada)
+  if (Math.random() < CFG.harmony) {
+    var harmIdx = Math.floor(Math.random() * HARM_INTERVALS.length);
+    var harmRatio = HARM_INTERVALS[harmIdx];
+    var harmDelay = 0.1 + Math.random() * 0.4;
+
+    var harmOsc = ctx.createOscillator();
+    harmOsc.type = 'sine';
+    harmOsc.frequency.value = hz * harmRatio;
+    harmOsc.detune.value = detuneCents || 0;
+    var harmEnv = ctx.createGain();
+    harmEnv.gain.setValueAtTime(0, now + harmDelay);
+    harmEnv.gain.linearRampToValueAtTime(vol * 0.2, now + harmDelay + 0.08);
+    harmEnv.gain.setTargetAtTime(0, now + harmDelay + 0.5, CFG.noteDecay / 3);
+    harmOsc.connect(harmEnv);
+    harmEnv.connect(warmFilter);
+    harmOsc.start(now + harmDelay);
+    harmOsc.stop(now + harmDelay + CFG.noteDecay * 2);
+  }
+}
+
+// ============================================================
+//  SEQUENCER
+// ============================================================
+
+function startPlayback() {
+  if (playing) return;
+  if (!ctx) initAudio();
+  if (ctx.state === 'suspended') ctx.resume();
+  if (patterns.length === 0) generatePatterns();
+
+  playing = true;
+  currentStep = 0;
+  currentPattern = 0;
+  document.getElementById('btn-play').classList.add('active');
+  tick();
+}
+
+function stopPlayback() {
+  playing = false;
+  if (stepTimer) clearTimeout(stepTimer);
+  document.getElementById('btn-play').classList.remove('active');
+
+  // Limpiar highlights
+  document.querySelectorAll('.track-row.playing').forEach(function(el) {
+    el.classList.remove('playing');
+  });
+}
+
+function tick() {
+  if (!playing) return;
+
+  var seqIdx = currentPattern % sequence.length;
+  var patIdx = sequence[seqIdx];
+  var pat = patterns[patIdx];
+
+  if (!pat) { stopPlayback(); return; }
+
+  // Highlight visual
+  document.querySelectorAll('.track-row.playing').forEach(function(el) {
+    el.classList.remove('playing');
+  });
+  var rowEl = document.getElementById('row-' + patIdx + '-' + currentStep);
+  if (rowEl) {
+    rowEl.classList.add('playing');
+    rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  // Actualizar info
+  var info = document.getElementById('now-playing');
+  var detuneName = pat.detune === 0 ? 'raiz' : (pat.detune > 0 ? '+' : '') + pat.detune + 'ct';
+  info.querySelector('.scene').textContent = pat.name + ' [' + detuneName + ']';
+  info.querySelector('.step').textContent = 'Step ' + (currentStep + 1) + '/' + CFG.stepsPerPattern +
+    ' | Seq ' + (seqIdx + 1) + '/' + sequence.length;
+
+  // Aplicar detune al drone
+  var t = ctx.currentTime;
+  droneCarrier.detune.setTargetAtTime(pat.detune, t, 2);
+  droneSub.detune.setTargetAtTime(pat.detune, t, 2);
+  droneFifth.detune.setTargetAtTime(pat.detune, t, 2);
+
+  // Tocar notas de este step
+  pat.channels.forEach(function(ch, chIdx) {
+    var note = ch[currentStep];
+    if (note) {
+      playNote(note.idx, note.vel, pat.detune);
+    }
+  });
+
+  // Avanzar
+  currentStep++;
+  if (currentStep >= CFG.stepsPerPattern) {
+    currentStep = 0;
+    currentPattern++;
+    if (currentPattern >= sequence.length) {
+      // Loop: regenerar con variación
+      currentPattern = 0;
+      // Pequeña mutación en la secuencia
+      if (Math.random() < 0.3 && sequence.length > 2) {
+        var swapA = Math.floor(Math.random() * sequence.length);
+        var swapB = Math.floor(Math.random() * sequence.length);
+        var tmp = sequence[swapA];
+        sequence[swapA] = sequence[swapB];
+        sequence[swapB] = tmp;
+      }
+    }
+  }
+
+  // Timing: beat con swing
+  var beatMs = (60 / CFG.bpm) * 1000 / 4; // 16th notes
+  var swingMs = (currentStep % 2 === 1) ? beatMs * CFG.swing : -beatMs * CFG.swing * 0.5;
+  var nextMs = beatMs + swingMs;
+  // Humanize: ±5%
+  nextMs *= (0.95 + Math.random() * 0.10);
+
+  stepTimer = setTimeout(tick, nextMs);
+}
+
+// ============================================================
+//  SCOPE (visualización simple)
+// ============================================================
+
+function drawScope() {
+  var canvas = document.getElementById('scope');
+  var c = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+
+  if (!analyser) {
+    requestAnimationFrame(drawScope);
+    return;
+  }
+
+  var data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteTimeDomainData(data);
+
+  c.fillStyle = '#08080e';
+  c.fillRect(0, 0, canvas.width, canvas.height);
+
+  c.strokeStyle = '#334466';
+  c.lineWidth = 1;
+  c.beginPath();
+
+  var sliceW = canvas.width / data.length;
+  var x = 0;
+  for (var i = 0; i < data.length; i++) {
+    var v = data[i] / 128.0;
+    var y = v * canvas.height / 2;
+    if (i === 0) c.moveTo(x, y);
+    else c.lineTo(x, y);
+    x += sliceW;
+  }
+  c.stroke();
+  requestAnimationFrame(drawScope);
+}
+
+// ============================================================
+//  CONTROLES UI
+// ============================================================
+
+function setupControls() {
+  // Sliders
+  var sliders = [
+    ['bpm', 'bpm-val', function(v) { CFG.bpm = v; return v; }],
+    ['swing', 'swing-val', function(v) { CFG.swing = v / 100; return v + '%'; }],
+    ['master-vol', 'master-vol-val', function(v) {
+      CFG.masterVol = v / 100;
+      if (masterGain) masterGain.gain.setTargetAtTime(CFG.masterVol, ctx.currentTime, 0.1);
+      return CFG.masterVol.toFixed(2);
+    }],
+    ['note-decay', 'note-decay-val', function(v) { CFG.noteDecay = v; return v + 's'; }],
+    ['reverb-mix', 'reverb-mix-val', function(v) {
+      CFG.reverbMix = v / 100;
+      if (dryGain) dryGain.gain.setTargetAtTime(1 - CFG.reverbMix, ctx.currentTime, 0.1);
+      if (wetGain) wetGain.gain.setTargetAtTime(CFG.reverbMix, ctx.currentTime, 0.1);
+      return v + '%';
+    }],
+    ['warmth', 'warmth-val', function(v) {
+      CFG.warmth = v / 100;
+      if (warmFilter) warmFilter.frequency.setTargetAtTime(250 * Math.pow(20, 1 - CFG.warmth), ctx.currentTime, 0.1);
+      return CFG.warmth.toFixed(2);
+    }],
+    ['harmony', 'harmony-val', function(v) { CFG.harmony = v / 100; return v + '%'; }],
+    ['drone-vol', 'drone-vol-val', function(v) {
+      CFG.droneVol = v / 100;
+      if (droneGain) droneGain.gain.setTargetAtTime(CFG.droneVol, ctx.currentTime, 0.1);
+      return CFG.droneVol.toFixed(2);
+    }],
+    ['fifth-vol', 'fifth-vol-val', function(v) { CFG.fifthVol = v / 100; return CFG.fifthVol.toFixed(2); }],
+    ['num-channels', 'num-channels-val', function(v) { CFG.numChannels = v; return v; }],
+    ['density', 'density-val', function(v) { CFG.density = v / 100; return v + '%'; }],
+    ['num-patterns', 'num-patterns-val', function(v) { CFG.numPatterns = v; return v; }],
+  ];
+
+  sliders.forEach(function(s) {
+    var el = document.getElementById(s[0]);
+    var valEl = document.getElementById(s[1]);
+    el.addEventListener('input', function() {
+      valEl.textContent = s[2](Number(el.value));
+    });
+  });
+
+  // Botones
+  document.getElementById('btn-play').addEventListener('click', function() {
+    if (playing) stopPlayback();
+    else startPlayback();
+  });
+
+  document.getElementById('btn-stop').addEventListener('click', stopPlayback);
+
+  document.getElementById('btn-gen').addEventListener('click', function() {
+    var wasPlaying = playing;
+    if (wasPlaying) stopPlayback();
+    generatePatterns();
+    if (wasPlaying) startPlayback();
+  });
+
+  // Presets
+  document.getElementById('btn-preset-mm').addEventListener('click', function() {
+    loadPreset(PRESET_MEDITATIVE_MIND);
+  });
+  document.getElementById('btn-preset-eno').addEventListener('click', function() {
+    loadPreset(PRESET_AMBIENT_ENO);
+  });
+  document.getElementById('btn-preset-deep').addEventListener('click', function() {
+    loadPreset(PRESET_DEEP_EARTH);
+  });
+}
+
+// ============================================================
+//  INIT
+// ============================================================
+
+document.getElementById('overlay').addEventListener('click', function() {
+  this.classList.add('hidden');
+  initAudio();
+  generatePatterns();
+  startPlayback();
+  drawScope();
+});
+
+setupControls();
+
+</script>
+</body>
+</html>

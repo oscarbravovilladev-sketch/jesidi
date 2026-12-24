@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MedMind MultiTrack — 3 Players</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0a0a0f; color: #c0c0c0; font-family: 'Courier New', monospace; }
+
+    #overlay {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0,0,0,0.92);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    #overlay span { font-size: 1.1em; color: #667; letter-spacing: 4px; }
+    #overlay.hidden { display: none; }
+
+    #main { display: flex; flex-direction: column; height: 100vh; }
+
+    /* Top bar */
+    #top-bar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 16px;
+      background: #0c0c16;
+      border-bottom: 1px solid #1a1a2a;
+    }
+    #top-bar button {
+      background: #1a1a2e; border: 1px solid #2a2a4a; color: #99aacc;
+      padding: 6px 14px; cursor: pointer; font-family: inherit;
+      font-size: 11px; border-radius: 3px;
+    }
+    #top-bar button:hover { background: #2a2a4e; }
+    #top-bar button.active { background: #2a3a5a; border-color: #5a7aba; }
+    #top-bar .spacer { flex: 1; }
+    #top-bar .title { color: #445; font-size: 11px; letter-spacing: 3px; }
+
+    /* Players area */
+    #players {
+      flex: 1; display: flex; overflow: hidden;
+    }
+
+    .player-lane {
+      flex: 1; display: flex; flex-direction: column;
+      border-right: 1px solid #1a1a2a;
+      min-width: 0;
+    }
+    .player-lane:last-child { border-right: none; }
+
+    .player-header {
+      padding: 8px 12px;
+      background: #0e0e18;
+      border-bottom: 1px solid #1a1a2a;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .player-header .player-name {
+      font-size: 12px; font-weight: bold; letter-spacing: 2px;
+    }
+    .player-header .player-info {
+      font-size: 10px; color: #556;
+    }
+    .player-header button {
+      background: #1a1a2a; border: 1px solid #252538; color: #778;
+      padding: 3px 8px; font-family: inherit; font-size: 10px;
+      cursor: pointer; border-radius: 2px;
+    }
+    .player-header button:hover { background: #2a2a3e; }
+    .player-header button.muted { background: #3a1a1a; border-color: #5a2a2a; color: #cc6666; }
+
+    .lane-base .player-name { color: #6688aa; }
+    .lane-frases .player-name { color: #aa8866; }
+    .lane-matices .player-name { color: #66aa88; }
+
+    .player-controls {
+      padding: 6px 12px;
+      background: #0c0c14;
+      border-bottom: 1px solid #151520;
+      display: flex; flex-wrap: wrap; gap: 4px 12px;
+      font-size: 10px;
+    }
+    .player-controls label { color: #556; }
+    .player-controls input[type=range] { width: 70px; vertical-align: middle; }
+    .player-controls .val { color: #778; min-width: 28px; display: inline-block; }
+
+    .player-grid {
+      flex: 1; overflow-y: auto; padding: 4px 8px;
+    }
+
+    .p-row {
+      display: flex; font-size: 11px;
+      border-bottom: 1px solid #0a0a12;
+      padding: 1px 0;
+    }
+    .p-row:nth-child(4n+1) { background: #0c0c14; }
+    .p-row.playing { background: #151530; }
+    .p-row .step-n { width: 22px; text-align: right; color: #223; font-size: 9px; padding-right: 4px; }
+    .p-row .cell {
+      flex: 1; padding: 1px 4px;
+      color: #334;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .p-row .cell.has-note { font-weight: bold; }
+
+    .lane-base .cell.has-note { color: #6699cc; }
+    .lane-frases .cell.has-note { color: #ccaa77; }
+    .lane-matices .cell.has-note { color: #77ccaa; }
+
+    /* Now playing strip */
+    #status-bar {
+      padding: 6px 16px;
+      background: #0c0c16;
+      border-top: 1px solid #1a1a2a;
+      font-size: 10px; color: #445;
+      display: flex; gap: 24px;
+    }
+    #status-bar .s-label { color: #556; }
+    #status-bar .s-val { color: #889; }
+
+    canvas#scope {
+      width: 100%; height: 40px;
+      background: #08080e;
+    }
+  </style>
+</head>
+<body>
+
+<div id="overlay"><span>CLICK PARA COMENZAR</span></div>
+
+<div id="main">
+  <div id="top-bar">
+    <span class="title">MEDMIND MULTITRACK</span>
+    <span class="spacer"></span>
+    <button id="btn-play">PLAY ALL</button>
+    <button id="btn-stop">STOP</button>
+    <button id="btn-preset-mm">MEDITATIVE MIND</button>
+    <button id="btn-preset-eno">ENO AIRPORTS</button>
+    <button id="btn-preset-deep">DEEP EARTH</button>
+    <button id="btn-preset-temple">TEMPLE</button>
+    <button id="btn-preset-mystic" style="border-color:#5a3a7a;color:#bb88ee">MYSTIC</button>
+    <button id="btn-regen">REGENERAR</button>
+  </div>
+
+  <div id="players">
+    <!-- Player 1: BASE -->
+    <div class="player-lane lane-base" id="lane-0">
+      <div class="player-header">
+        <span class="player-name">BASE</span>
+        <span class="player-info" id="info-0">—</span>
+        <span style="flex:1"></span>
+        <button class="mute-btn" data-lane="0">M</button>
+        <button class="solo-btn" data-lane="0">S</button>
+      </div>
+      <div class="player-controls">
+        <label>BPM</label><input type="range" min="10" max="60" value="20" data-lane="0" data-param="bpm"><span class="val" id="v-0-bpm">20</span>
+        <label>Vol</label><input type="range" min="0" max="100" value="50" data-lane="0" data-param="vol"><span class="val" id="v-0-vol">0.50</span>
+        <label>Decay</label><input type="range" min="2" max="24" value="14" data-lane="0" data-param="decay"><span class="val" id="v-0-decay">14</span>
+        <label>Detune</label><input type="range" min="-1200" max="1200" value="0" data-lane="0" data-param="detune"><span class="val" id="v-0-detune">0</span>
+      </div>
+      <div class="player-grid" id="grid-0"></div>
+    </div>
+
+    <!-- Player 2: FRASES -->
+    <div class="player-lane lane-frases" id="lane-1">
+      <div class="player-header">
+        <span class="player-name">FRASES</span>
+        <span class="player-info" id="info-1">—</span>
+        <span style="flex:1"></span>
+        <button class="mute-btn" data-lane="1">M</button>
+        <button class="solo-btn" data-lane="1">S</button>
+      </div>
+      <div class="player-controls">
+        <label>BPM</label><input type="range" min="10" max="80" value="32" data-lane="1" data-param="bpm"><span class="val" id="v-1-bpm">32</span>
+        <label>Vol</label><input type="range" min="0" max="100" value="40" data-lane="1" data-param="vol"><span class="val" id="v-1-vol">0.40</span>
+        <label>Decay</label><input type="range" min="2" max="24" value="10" data-lane="1" data-param="decay"><span class="val" id="v-1-decay">10</span>
+        <label>Detune</label><input type="range" min="-1200" max="1200" value="0" data-lane="1" data-param="detune"><span class="val" id="v-1-detune">0</span>
+      </div>
+      <div class="player-grid" id="grid-1"></div>
+    </div>
+
+    <!-- Player 3: MATICES -->
+    <div class="player-lane lane-matices" id="lane-2">
+      <div class="player-header">
+        <span class="player-name">MATICES</span>
+        <span class="player-info" id="info-2">—</span>
+        <span style="flex:1"></span>
+        <button class="mute-btn" data-lane="2">M</button>
+        <button class="solo-btn" data-lane="2">S</button>
+      </div>
+      <div class="player-controls">
+        <label>BPM</label><input type="range" min="10" max="80" value="44" data-lane="2" data-param="bpm"><span class="val" id="v-2-bpm">44</span>
+        <label>Vol</label><input type="range" min="0" max="100" value="25" data-lane="2" data-param="vol"><span class="val" id="v-2-vol">0.25</span>
+        <label>Decay</label><input type="range" min="2" max="24" value="8" data-lane="2" data-param="decay"><span class="val" id="v-2-decay">8</span>
+        <label>Detune</label><input type="range" min="-1200" max="1200" value="0" data-lane="2" data-param="detune"><span class="val" id="v-2-detune">0</span>
+      </div>
+      <div class="player-grid" id="grid-2"></div>
+    </div>
+  </div>
+
+  <div id="status-bar">
+    <span><span class="s-label">BASE:</span> <span class="s-val" id="st-0">—</span></span>
+    <span><span class="s-label">FRASES:</span> <span class="s-val" id="st-1">—</span></span>
+    <span><span class="s-label">MATICES:</span> <span class="s-val" id="st-2">—</span></span>
+    <canvas id="scope"></canvas>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  MEDMIND MULTITRACK — 3 players independientes
+//  BASE (drone+fundamental) | FRASES (melodía) | MATICES (shimmer+texturas)
+// ============================================================
+
+var BASE_HZ = 54;
+var SCALE = [
+  0.5,
+  1, 9/8, 5/4, 3/2, 5/3,
+  2, 2*9/8, 2*5/4, 2*3/2, 2*5/3,
+  4, 4*9/8, 4*5/4, 4*3/2, 4*5/3,
+];
+var NAMES = ['C-1','C0','D0','E0','G0','A0','C1','D1','E1','G1','A1','C2','D2','E2','G2','A2'];
+var HARM = [5/4, 3/2, 2, 5/3, 4/3];
+var n = null; // shorthand para silencio
+
+// ============================================================
+//  PLAYERS — cada uno es un sequencer independiente
+// ============================================================
+
+var ctx = null;
+var masterGain, warmFilter, reverbNode, dryGain, wetGain, limiter, analyser;
+var droneCarrier, droneSub, droneFifth, droneGain;
+var activeNodes = []; // rastrear osciladores vivos para poder pararlos
+
+var players = [
+  // BASE — grave, lento, constante
+  {
+    name: 'BASE', bpm: 20, vol: 0.50, decay: 14, detune: 0, harmony: 0.20,
+    muted: false, playing: false, step: 0, patIdx: 0, timer: null,
+    patterns: [], sequence: [], swing: 0.20, stepsPerPat: 16,
+    noteRange: [0, 5], // solo graves
+  },
+  // FRASES — melodía, medio
+  {
+    name: 'FRASES', bpm: 32, vol: 0.40, decay: 10, detune: 0, harmony: 0.40,
+    muted: false, playing: false, step: 0, patIdx: 0, timer: null,
+    patterns: [], sequence: [], swing: 0.15, stepsPerPat: 16,
+    noteRange: [3, 10], // zona media
+  },
+  // MATICES — shimmer, agudo, esporádico
+  {
+    name: 'MATICES', bpm: 44, vol: 0.25, decay: 8, detune: 0, harmony: 0.50,
+    muted: false, playing: false, step: 0, patIdx: 0, timer: null,
+    patterns: [], sequence: [], swing: 0.10, stepsPerPat: 16,
+    noteRange: [8, 15], // zona alta
+  },
+];
+
+// ============================================================
+//  PRESETS — composiciones a mano para cada player
+// ============================================================
+
+var PRESETS = {
+  mm: {
+    name: 'MEDITATIVE MIND',
+    global: { droneVol: 0.14, fifthVol: 0.35, reverbMix: 0.80, warmth: 0.72, timbre: 'bowl' },
+    players: [
+      // BASE: 20 BPM — 2 canales: fundamental grave + octava que responde
+      { bpm: 20, vol: 0.55, decay: 16, harmony: 0.15, patterns: [
+        { name: 'Tierra', detune: 0, notes: [
+          // CH1: fundamental espaciado
+          [{idx:1,vel:0.9},n,n,n, n,n,n,n, {idx:1,vel:0.5},n,n,n, n,n,n,n],
+          // CH2: eco octava baja que contesta
+          [n,n,n,{idx:0,vel:0.3}, n,n,n,n, n,n,n,{idx:0,vel:0.2}, n,n,n,n],
+        ]},
+        { name: 'Pulso', detune: 0, notes: [
+          [{idx:1,vel:0.8},n,n,n, {idx:0,vel:0.5},n,n,n, {idx:1,vel:0.6},n,n,n, n,n,n,n],
+          [n,n,{idx:2,vel:0.25},n, n,n,n,n, n,n,{idx:0,vel:0.3},n, n,n,n,n],
+        ]},
+        { name: 'Oleaje', detune: -204, notes: [
+          [{idx:0,vel:0.9},n,n,n, n,n,{idx:1,vel:0.5},n, n,n,n,n, {idx:0,vel:0.6},n,n,n],
+          [n,n,n,n, {idx:0,vel:0.3},n,n,n, n,{idx:1,vel:0.2},n,n, n,n,n,n],
+        ]},
+        { name: 'Respiro', detune: 0, notes: [
+          [{idx:1,vel:0.4},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,0,1,0,2,0,3,0,1,2,0,3] },
+
+      // FRASES: 32 BPM — 3 canales: melodía + contrapunto + bajo melódico
+      { bpm: 32, vol: 0.42, decay: 12, harmony: 0.40, patterns: [
+        { name: 'Despertar', detune: 0, notes: [
+          // CH1: melodía principal — E G E (ascenso y vuelta)
+          [{idx:5,vel:0.6},n,n,n, {idx:6,vel:0.7},n,n,n, {idx:5,vel:0.5},n,n,n, n,n,n,n],
+          // CH2: contrapunto — responde desplazado
+          [n,n,n,n, n,n,{idx:8,vel:0.3},n, n,n,n,n, n,{idx:6,vel:0.25},n,n],
+          // CH3: bajo melódico — C....D
+          [{idx:3,vel:0.35},n,n,n, n,n,n,n, {idx:4,vel:0.3},n,n,n, n,n,n,n],
+        ]},
+        { name: 'Ascenso', detune: 204, notes: [
+          [{idx:5,vel:0.55},n,{idx:6,vel:0.5},n, {idx:8,vel:0.7},n,n,n, {idx:6,vel:0.5},n,{idx:5,vel:0.4},n, n,n,n,n],
+          [n,n,n,n, n,{idx:9,vel:0.25},n,n, n,n,n,{idx:8,vel:0.2}, n,n,n,n],
+          [{idx:3,vel:0.3},n,n,n, n,n,n,n, n,n,n,n, {idx:3,vel:0.25},n,n,n],
+        ]},
+        { name: 'Canto', detune: 386, notes: [
+          [{idx:6,vel:0.65},n,n,{idx:8,vel:0.5}, n,n,{idx:9,vel:0.6},n, {idx:8,vel:0.5},n,n,n, {idx:6,vel:0.4},n,n,n],
+          [n,{idx:11,vel:0.2},n,n, n,n,n,{idx:9,vel:0.2}, n,n,n,n, n,n,{idx:8,vel:0.2},n],
+          [{idx:4,vel:0.3},n,n,n, {idx:5,vel:0.25},n,n,n, {idx:4,vel:0.3},n,n,n, n,n,n,n],
+        ]},
+        { name: 'Eco', detune: 702, notes: [
+          [n,n,n,n, {idx:6,vel:0.5},n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, {idx:8,vel:0.25},n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        { name: 'Silencio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        { name: 'Descenso', detune: -102, notes: [
+          [{idx:8,vel:0.5},n,{idx:6,vel:0.5},n, {idx:5,vel:0.55},n,n,n, {idx:4,vel:0.5},n,{idx:3,vel:0.6},n, n,n,n,n],
+          [n,n,n,{idx:9,vel:0.2}, n,n,{idx:8,vel:0.2},n, n,n,n,{idx:6,vel:0.2}, n,n,n,n],
+          [{idx:3,vel:0.3},n,n,n, n,n,n,n, {idx:1,vel:0.35},n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,4,1,0,2,4,3,5,0,4,2,1,4,5,3,4] },
+
+      // MATICES: 44 BPM — 2 canales: shimmer + gotas
+      { bpm: 44, vol: 0.22, decay: 8, harmony: 0.55, patterns: [
+        { name: 'Brillo', detune: 702, notes: [
+          [n,n,n,n, {idx:11,vel:0.3},n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,{idx:13,vel:0.15},n, n,n,n,n],
+        ]},
+        { name: 'Chispa', detune: 1200, notes: [
+          [n,n,{idx:13,vel:0.25},n, n,n,n,n, n,n,n,n, {idx:11,vel:0.2},n,n,n],
+          [{idx:14,vel:0.12},n,n,n, n,n,n,n, {idx:12,vel:0.15},n,n,n, n,n,n,n],
+        ]},
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        { name: 'Eco alto', detune: 386, notes: [
+          [n,n,n,n, n,n,n,n, {idx:9,vel:0.3},n,n,n, n,n,n,n],
+          [n,n,n,n, {idx:10,vel:0.18},n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        { name: 'Lluvia', detune: 498, notes: [
+          [{idx:10,vel:0.2},n,n,n, n,{idx:12,vel:0.18},n,n, n,n,{idx:10,vel:0.15},n, n,n,n,n],
+          [n,{idx:11,vel:0.12},n,n, n,n,n,{idx:9,vel:0.15}, n,n,n,n, {idx:11,vel:0.1},n,n,n],
+        ]},
+      ], sequence: [2,0,2,2,1,2,3,2,0,2,4,2,2,1,2,3] },
+    ],
+  },
+
+  eno: {
+    name: 'ENO AIRPORTS',
+    global: { droneVol: 0.06, fifthVol: 0.20, reverbMix: 0.92, warmth: 0.50, timbre: 'piano' },
+    players: [
+      // BASE: 13 BPM — 2 canales: pedal grave + acorde suspendido
+      { bpm: 13, vol: 0.40, decay: 20, harmony: 0.10, patterns: [
+        { name: 'Acorde I', detune: 0, notes: [
+          [{idx:1,vel:0.5},n,n,n, n,n,{idx:4,vel:0.3},n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, {idx:3,vel:0.2},n,n,n, n,n,n,n],
+        ]},
+        { name: 'Acorde II', detune: 702, notes: [
+          [n,n,n,n, {idx:1,vel:0.4},n,n,n, n,n,n,n, {idx:3,vel:0.25},n,n,n],
+          [{idx:5,vel:0.2},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,2,1,2,0,2,2,1,2,0] },
+
+      // FRASES: 23 BPM — 2 canales: piano + eco que responde (secuencia 7 = primo)
+      { bpm: 23, vol: 0.42, decay: 18, harmony: 0.50, patterns: [
+        { name: 'Frase A', detune: 0, notes: [
+          [{idx:8,vel:0.5},n,n,n, n,n,n,n, {idx:6,vel:0.4},n,n,n, n,n,n,n],
+          [n,n,n,{idx:9,vel:0.2}, n,n,n,n, n,n,n,{idx:8,vel:0.2}, n,n,n,n],
+        ]},
+        { name: 'Frase B', detune: 386, notes: [
+          [n,n,{idx:9,vel:0.45},n, n,n,n,n, n,n,{idx:7,vel:0.4},n, n,n,n,n],
+          [n,n,n,n, {idx:11,vel:0.2},n,n,n, n,n,n,n, {idx:9,vel:0.18},n,n,n],
+        ]},
+        { name: 'Descenso', detune: 0, notes: [
+          [{idx:9,vel:0.4},n,n,n, {idx:8,vel:0.4},n,n,n, {idx:6,vel:0.45},n,n,n, n,n,n,n],
+          [n,n,{idx:10,vel:0.18},n, n,n,n,n, n,n,{idx:8,vel:0.2},n, n,n,n,n],
+        ]},
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,3,1,3,2,3,3] },
+
+      // MATICES: 37 BPM — campanas cristalinas (secuencia 11 = primo)
+      { bpm: 37, vol: 0.20, decay: 14, harmony: 0.60, patterns: [
+        { name: 'Campana', detune: 884, notes: [
+          [n,n,n,n, n,n,n,n, {idx:13,vel:0.3},n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, {idx:11,vel:0.15},n,n,n],
+        ]},
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [1,1,0,1,1,1,1,1,0,1,1] },
+    ],
+  },
+
+  deep: {
+    name: 'DEEP EARTH',
+    global: { droneVol: 0.22, fifthVol: 0.45, reverbMix: 0.70, warmth: 0.85, timbre: 'earth' },
+    players: [
+      // BASE: muy grave, muy lento
+      { bpm: 16, vol: 0.60, decay: 18, harmony: 0.10, patterns: [
+        { name: 'Nucleo', detune: -204, notes: [
+          [{idx:0,vel:1.0},n,n,n, n,n,n,n, {idx:0,vel:0.7},n,n,n, n,n,n,n],
+        ]},
+        { name: 'Lava', detune: -102, notes: [
+          [{idx:0,vel:0.9},n,{idx:1,vel:0.5},n, n,n,n,n, {idx:0,vel:0.7},n,n,n, {idx:1,vel:0.4},n,n,n],
+        ]},
+        { name: 'Pausa', detune: 0, notes: [
+          [{idx:1,vel:0.4},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,0,1,2,0,1,0,2,1,0] },
+
+      // FRASES: graves también, lentas
+      { bpm: 22, vol: 0.40, decay: 14, harmony: 0.25, patterns: [
+        { name: 'Piedra', detune: 0, notes: [
+          [{idx:2,vel:0.6},n,n,n, {idx:3,vel:0.5},n,n,n, {idx:1,vel:0.5},n,n,n, n,n,n,n],
+        ]},
+        { name: 'Grieta', detune: -204, notes: [
+          [n,n,{idx:4,vel:0.4},n, n,n,n,n, {idx:3,vel:0.5},n,n,n, n,n,n,n],
+        ]},
+        { name: 'Eco', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, {idx:1,vel:0.3},n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,2,1,2,0,0,2,1] },
+
+      // MATICES: algún reflejo medio, esporádico
+      { bpm: 36, vol: 0.15, decay: 10, harmony: 0.30, patterns: [
+        { name: 'Cristal', detune: 386, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, {idx:6,vel:0.25},n,n,n],
+        ]},
+        { name: 'Nada', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [1,1,1,0,1,1,0,1,1,1,1,0,1] },
+    ],
+  },
+
+  temple: {
+    name: 'TEMPLE',
+    // Inspirado en MediTone: arco de sesión, voice leading, campana de templo
+    global: { droneVol: 0.10, fifthVol: 0.30, reverbMix: 0.85, warmth: 0.65, timbre: 'temple' },
+    players: [
+      // BASE: 18 BPM — el suelo del templo vibra
+      // Arco: empieza con poco, crece, se abre, vuelve
+      { bpm: 18, vol: 0.50, decay: 18, harmony: 0.15, patterns: [
+        // Llegada: solo fundamental, espaciado
+        { name: 'Llegada', detune: 0, notes: [
+          [{idx:1,vel:0.7},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Pulso: fundamental + octava baja, latido
+        { name: 'Pulso', detune: 0, notes: [
+          [{idx:1,vel:0.8},n,n,n, n,n,n,n, {idx:0,vel:0.5},n,n,n, n,n,{idx:1,vel:0.4},n],
+        ]},
+        // Oleaje: baja un tono, gravedad
+        { name: 'Oleaje', detune: -204, notes: [
+          [{idx:0,vel:0.9},n,n,{idx:1,vel:0.4}, n,n,n,n, {idx:0,vel:0.7},n,n,n, n,n,n,n],
+        ]},
+        // Cumbre: quinta arriba, momento luminoso
+        { name: 'Cumbre', detune: 702, notes: [
+          [{idx:1,vel:0.9},n,n,n, {idx:2,vel:0.5},n,n,n, {idx:1,vel:0.6},n,n,n, n,n,n,n],
+        ]},
+        // Silencio: casi nada
+        { name: 'Silencio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, {idx:1,vel:0.25},n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,0,4,1,0,2,4,1,3,1,0,4,2,0,4,4] },
+
+      // FRASES: 28 BPM — melodías que caminan (voice leading de MediTone)
+      // Notas cercanas, pasos pequeños, resuelve a tónica
+      { bpm: 28, vol: 0.38, decay: 14, harmony: 0.45, patterns: [
+        // Frase A: C-D-E-D (paso a paso, resuelve bajando)
+        { name: 'Caminar', detune: 0, notes: [
+          [{idx:3,vel:0.6},n,n,{idx:4,vel:0.5}, n,n,{idx:5,vel:0.65},n, n,n,{idx:4,vel:0.5},n, n,n,n,n],
+        ]},
+        // Frase B: ascenso E-G-A, respira, baja (arco melódico)
+        { name: 'Arco', detune: 204, notes: [
+          [{idx:5,vel:0.55},n,n,n, {idx:6,vel:0.65},n,n,{idx:7,vel:0.7}, n,n,n,n, {idx:5,vel:0.45},n,n,n],
+        ]},
+        // Frase C: una sola nota alta, eco (Eno)
+        { name: 'Campana', detune: 702, notes: [
+          [n,n,n,n, n,n,{idx:8,vel:0.6},n, n,n,n,n, n,n,n,n],
+        ]},
+        // Frase D: descenso A-G-E-C (volver a casa)
+        { name: 'Regreso', detune: 0, notes: [
+          [{idx:7,vel:0.5},n,n,{idx:6,vel:0.5}, n,n,{idx:5,vel:0.55},n, n,n,{idx:3,vel:0.6},n, n,n,n,n],
+        ]},
+        // Frase E: diálogo — nota, pausa, respuesta
+        { name: 'Dialogo', detune: 386, notes: [
+          [{idx:4,vel:0.6},n,n,n, n,n,n,n, n,n,{idx:6,vel:0.5},n, n,n,n,n],
+        ]},
+        // Silencio: espacio para la reverb
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,5,1,2,5,0,3,5,4,5,1,5,2,3,5,0,4,5,5,3] },
+
+      // MATICES: 40 BPM — campanas de templo, gotas, shimmer
+      // Densidad variable: vacío → chispa → vacío (como MediTone ARC)
+      { bpm: 40, vol: 0.20, decay: 10, harmony: 0.55, patterns: [
+        // Campana sola — una nota alta, muy espaciada
+        { name: 'Campana', detune: 884, notes: [
+          [n,n,n,n, n,n,n,n, {idx:11,vel:0.3},n,n,n, n,n,n,n],
+        ]},
+        // Gotas — dos notas cercanas, como gotas de agua
+        { name: 'Gotas', detune: 498, notes: [
+          [n,n,{idx:9,vel:0.2},n, n,n,n,n, n,n,n,{idx:10,vel:0.18},n, n,n,n],
+        ]},
+        // Constelacion — varias notas altas esporádicas
+        { name: 'Estrellas', detune: 1200, notes: [
+          [{idx:13,vel:0.15},n,n,n, n,{idx:11,vel:0.2},n,n, n,n,n,{idx:14,vel:0.12}, n,n,n,n],
+        ]},
+        // Vacio — solo reverb trail
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Eco bajo — un reflejo en la zona media
+        { name: 'Eco', detune: 204, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, {idx:6,vel:0.2},n,n,n],
+        ]},
+      ], sequence: [3,0,3,3,1,3,4,3,0,3,2,3,3,1,3,0,3,4,3,3] },
+    ],
+  },
+
+  mystic: {
+    name: 'MYSTIC',
+    // Basado en analisis espectral de "Unlock Blocked Emotions" — Meditative Mind
+    // Fundamental 36Hz, todo sub-bass, filtro ultra-oscuro, reverb masiva
+    global: { droneVol: 0.18, fifthVol: 0.10, reverbMix: 0.95, warmth: 0.95, filterHz: 160,
+              reverbDur: 18, reverbDecay: 2.0, reverbDark: 1.2,
+              timbre: 'mystic', baseHz: 36 },
+    players: [
+      // BASE: 12 BPM — vibracion primordial, solo fundamental y sub-octava
+      // Muy lento, muy espaciado — la reverb tail rellena
+      { bpm: 12, vol: 0.65, decay: 24, harmony: 0.08, patterns: [
+        // Respiracion: fundamental aparece... desaparece... reaparece
+        { name: 'Respiro', detune: 0, notes: [
+          // CH1: fundamental con mucho espacio
+          [{idx:1,vel:0.9},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          // CH2: sub-octava sutil que responde tarde
+          [n,n,n,n, n,n,n,n, n,n,{idx:0,vel:0.3},n, n,n,n,n],
+        ]},
+        // Latido: dos golpes graves como corazon
+        { name: 'Latido', detune: 0, notes: [
+          [{idx:1,vel:0.85},n,n,n, n,n,n,n, {idx:1,vel:0.5},n,n,n, n,n,n,n],
+          [n,n,n,{idx:0,vel:0.25},n, n,n,n,n, n,n,n,{idx:0,vel:0.15}, n,n,n],
+        ]},
+        // Oleaje: baja un tono, gravedad absoluta
+        { name: 'Oleaje', detune: -204, notes: [
+          [{idx:0,vel:1.0},n,n,n, n,n,n,n, n,n,n,n, {idx:1,vel:0.4},n,n,n],
+          [n,n,n,n, n,n,{idx:0,vel:0.2},n, n,n,n,n, n,n,n,n],
+        ]},
+        // Silencio: casi nada, solo la reverb trail del patron anterior
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, {idx:1,vel:0.2},n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Ascenso: sube una quinta, momento de luz
+        { name: 'Ascenso', detune: 702, notes: [
+          [n,n,n,n, {idx:1,vel:0.7},n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, {idx:0,vel:0.3},n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [0,3,1,0,3,2,3,0,4,3,1,3,0,3,2,0,3,3,4,3] },
+
+      // FRASES: 18 BPM — melodia sub-grave, pasos minimos
+      // Solo usa notas 1-5 (36Hz a 60Hz) — TODO sub-bass
+      { bpm: 18, vol: 0.38, decay: 20, harmony: 0.12, patterns: [
+        // Caminar: paso a paso C-D-C (movimiento minimo)
+        { name: 'Caminar', detune: 0, notes: [
+          [{idx:1,vel:0.5},n,n,n, n,n,{idx:2,vel:0.45},n, n,n,n,n, {idx:1,vel:0.4},n,n,n],
+          [n,n,n,n, n,n,n,n, {idx:3,vel:0.2},n,n,n, n,n,n,n],
+        ]},
+        // Suspiro: una sola nota, larga, reverb hace el resto
+        { name: 'Suspiro', detune: 204, notes: [
+          [n,n,n,n, {idx:3,vel:0.55},n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Dialogo: pregunta (C) ... respuesta (E)
+        { name: 'Dialogo', detune: 0, notes: [
+          [{idx:1,vel:0.5},n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,{idx:3,vel:0.4},n, n,n,n,n],
+        ]},
+        // Descenso: E-D-C (volver a la raiz)
+        { name: 'Descenso', detune: 0, notes: [
+          [{idx:3,vel:0.45},n,n,n, n,n,{idx:2,vel:0.4},n, n,n,n,n, {idx:1,vel:0.5},n,n,n],
+          [n,n,n,n, {idx:0,vel:0.2},n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Vacio
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [4,0,4,2,4,1,4,3,4,0,4,4,2,4,1,4,3,4,4,0] },
+
+      // MATICES: 24 BPM — reflejos sub-graves, gotas profundas
+      // Nada agudo, solo octava baja y fundamental con detune sutil
+      { bpm: 24, vol: 0.20, decay: 16, harmony: 0.15, patterns: [
+        // Eco: una nota medio-grave sola, espaciada
+        { name: 'Eco', detune: 386, notes: [
+          [n,n,n,n, n,n,n,n, {idx:4,vel:0.3},n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Reflejo: dos notas cercanas, como onda rebotando
+        { name: 'Reflejo', detune: 102, notes: [
+          [n,n,{idx:2,vel:0.25},n, n,n,n,n, n,n,n,{idx:3,vel:0.2}, n,n,n,n],
+          [n,n,n,n, {idx:1,vel:0.15},n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Vacio — solo reverb trail
+        { name: 'Vacio', detune: 0, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+        // Onda: fundamental detunado crea batido con el drone
+        { name: 'Onda', detune: -102, notes: [
+          [n,n,n,n, n,n,n,n, n,n,n,n, {idx:1,vel:0.3},n,n,n],
+          [n,n,n,n, n,n,n,n, n,n,n,n, n,n,n,n],
+        ]},
+      ], sequence: [2,2,0,2,2,1,2,2,3,2,2,0,2,1,2,2,3,2,2,2] },
+    ],
+  },
+};
+
+// ============================================================
+//  AUDIO ENGINE
+// ============================================================
+
+function initAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+  masterGain = ctx.createGain();
+  masterGain.gain.value = 0.45;
+
+  warmFilter = ctx.createBiquadFilter();
+  warmFilter.type = 'lowpass';
+  warmFilter.frequency.value = 600;
+  warmFilter.Q.value = 0.7;
+
+  reverbNode = createReverb(12, 1.5, 0.80);
+  dryGain = ctx.createGain();
+  dryGain.gain.value = 0.20;
+  wetGain = ctx.createGain();
+  wetGain.gain.value = 0.80;
+
+  limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.1;
+
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+
+  warmFilter.connect(dryGain);
+  warmFilter.connect(wetGain);
+  wetGain.connect(reverbNode);
+  reverbNode.connect(masterGain);
+  dryGain.connect(masterGain);
+  masterGain.connect(analyser);
+  analyser.connect(limiter);
+  limiter.connect(ctx.destination);
+
+  // DRONE
+  droneGain = ctx.createGain();
+  droneGain.gain.value = 0.14;
+
+  droneCarrier = ctx.createOscillator();
+  droneCarrier.type = 'triangle';
+  droneCarrier.frequency.value = BASE_HZ;
+
+  droneSub = ctx.createOscillator();
+  droneSub.type = 'triangle';
+  droneSub.frequency.value = BASE_HZ / 2;
+  var dSubG = ctx.createGain();
+  dSubG.gain.value = 0.3;
+
+  droneFifth = ctx.createOscillator();
+  droneFifth.type = 'sine';
+  droneFifth.frequency.value = BASE_HZ * 1.5;
+  var dFifthG = ctx.createGain();
+  dFifthG.gain.value = 0.35;
+  droneFifth._gainNode = dFifthG; // guardar referencia para control per-preset
+
+  droneCarrier.connect(droneGain);
+  droneSub.connect(dSubG); dSubG.connect(droneGain);
+  droneFifth.connect(dFifthG); dFifthG.connect(droneGain);
+  droneGain.connect(warmFilter);
+
+  droneCarrier.start();
+  droneSub.start();
+  droneFifth.start();
+}
+
+function createReverb(dur, decay, darkness) {
+  var len = ctx.sampleRate * dur;
+  var buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (var ch = 0; ch < 2; ch++) {
+    var d = buf.getChannelData(ch);
+    for (var i = 0; i < len; i++) {
+      var t = i / ctx.sampleRate;
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay) * Math.exp(-t * darkness * 3);
+    }
+  }
+  var conv = ctx.createConvolver();
+  conv.buffer = buf;
+  return conv;
+}
+
+// TIMBRES — cada preset suena diferente
+// Basados en datos reales de: evoluteur, nf-s, rhinos07 + datos de campanas
+
+var TIMBRES = {
+  // SINGING BOWL — cálido, fundamental dominante, beating lento
+  bowl: [
+    { r: 1.00,  a: 1.00,  beat: 0.55, tau: 20,  pan: 0.0  },
+    { r: 2.76,  a: 0.40,  beat: 1.3,  tau: 12,  pan: 0.3  },
+    { r: 5.25,  a: 0.20,  beat: 2.4,  tau: 6,   pan:-0.4  },
+    { r: 8.40,  a: 0.08,  beat: 3.7,  tau: 3,   pan: 0.5  },
+  ],
+  // PIANO/BELL — ataque claro, armónicos enteros, decae rápido (Eno)
+  piano: [
+    { r: 1.00,  a: 1.00,  beat: 0.0,  tau: 8,   pan: 0.0  },
+    { r: 2.00,  a: 0.50,  beat: 0.0,  tau: 5,   pan: 0.2  },
+    { r: 3.00,  a: 0.18,  beat: 0.0,  tau: 3,   pan:-0.3  },
+    { r: 4.00,  a: 0.08,  beat: 0.0,  tau: 2,   pan: 0.4  },
+    { r: 6.00,  a: 0.03,  beat: 0.0,  tau: 1,   pan:-0.5  },
+  ],
+  // TEMPLE BELL — parcial 2 más fuerte que fundamental, metálico (datos nf-s)
+  temple: [
+    { r: 1.00,  a: 0.60,  beat: 0.34, tau: 25,  pan: 0.0  },
+    { r: 2.10,  a: 1.00,  beat: 0.7,  tau: 16,  pan: 0.25 },
+    { r: 2.85,  a: 0.55,  beat: 1.2,  tau: 10,  pan:-0.35 },
+    { r: 3.90,  a: 0.35,  beat: 0.0,  tau: 6,   pan: 0.5  },
+    { r: 5.30,  a: 0.20,  beat: 0.0,  tau: 3.5, pan:-0.5  },
+    { r: 7.00,  a: 0.12,  beat: 0.0,  tau: 2,   pan: 0.6  },
+  ],
+  // EARTH — solo graves, sin agudos, MUY largo, sub-armónicos
+  earth: [
+    { r: 0.50,  a: 0.70,  beat: 0.2,  tau: 30,  pan: 0.0  },
+    { r: 1.00,  a: 1.00,  beat: 0.4,  tau: 25,  pan: 0.0  },
+    { r: 1.50,  a: 0.30,  beat: 0.6,  tau: 18,  pan: 0.2  },
+    { r: 2.00,  a: 0.15,  beat: 0.3,  tau: 12,  pan:-0.2  },
+  ],
+  // CRISTAL — armónicos altos prominentes, brillante, poco beating (handpan de MediTone)
+  cristal: [
+    { r: 1.00,  a: 1.00,  beat: 0.0,  tau: 10,  pan: 0.0  },
+    { r: 1.003, a: 0.35,  beat: 0.0,  tau: 8,   pan: 0.1  },
+    { r: 2.00,  a: 0.50,  beat: 0.0,  tau: 5,   pan:-0.3  },
+    { r: 3.00,  a: 0.18,  beat: 0.0,  tau: 2.5, pan: 0.4  },
+    { r: 5.00,  a: 0.10,  beat: 0.0,  tau: 1.5, pan:-0.5  },
+  ],
+  // MYSTIC — extraido del espectro real de "Unlock Blocked Emotions" (Meditative Mind)
+  // Fundamental 36Hz, todo sub-bass, ratios inarmónicos de cuenco gigante
+  // Beating amplio para movimiento orgánico, tau MUY largo
+  mystic: [
+    { r: 1.000, a: 1.00,  beat: 0.25, tau: 35,  pan: 0.0  },   // fundamental dominante
+    { r: 1.986, a: 0.12,  beat: 0.4,  tau: 28,  pan: 0.20 },   // near-octave
+    { r: 2.638, a: 0.20,  beat: 0.6,  tau: 22,  pan:-0.30 },   // parcial fuerte
+    { r: 3.000, a: 0.013, beat: 0.3,  tau: 18,  pan: 0.35 },   // 3er armonico (debil)
+    { r: 5.265, a: 0.14,  beat: 0.9,  tau: 14,  pan:-0.45 },   // parcial 5 fuerte
+    { r: 7.066, a: 0.035, beat: 1.2,  tau: 10,  pan: 0.55 },   // 7mo
+    { r: 7.981, a: 0.022, beat: 1.5,  tau: 8,   pan:-0.55 },   // 8vo
+    { r: 10.41, a: 0.010, beat: 2.0,  tau: 5,   pan: 0.65 },   // shimmer lejano
+  ],
+};
+
+// Timbre activo (se cambia con cada preset)
+var currentTimbre = 'bowl';
+
+function playNote(hz, vol, decay, detuneCents) {
+  if (!ctx) return;
+  var now = ctx.currentTime;
+  var dt = detuneCents || 0;
+  var drift = 1 + (Math.random() - 0.5) * 0.0016;
+
+  // Nodo gate para esta nota — permite silenciar todo de golpe
+  var noteGate = ctx.createGain();
+  noteGate.gain.value = 1;
+  noteGate.connect(warmFilter);
+
+  // Tiempo máximo de vida de cualquier oscilador (evita acumulación infinita)
+  var maxLife = Math.min(decay * 4, 45); // máximo 45 segundos
+
+  var oscs = []; // osciladores de esta nota
+
+  // Sub-octava
+  var sub = ctx.createOscillator();
+  sub.type = 'sine';
+  sub.frequency.value = hz * drift / 2;
+  sub.detune.value = dt;
+  var subAttack = (currentTimbre === 'mystic' || currentTimbre === 'earth') ? 1.2 : 0.12;
+  var subVol = (currentTimbre === 'mystic') ? vol * 0.25 : vol * 0.12; // mas sub para mystic
+  var subEnv = ctx.createGain();
+  subEnv.gain.setValueAtTime(0, now);
+  subEnv.gain.linearRampToValueAtTime(subVol, now + subAttack);
+  subEnv.gain.setTargetAtTime(0, now + subAttack + 0.5, decay / 3);
+  sub.connect(subEnv);
+  subEnv.connect(noteGate);
+  sub.start(now);
+  sub.stop(now + maxLife);
+  oscs.push(sub);
+
+  // Parciales según timbre activo
+  var partials = TIMBRES[currentTimbre] || TIMBRES.bowl;
+  partials.forEach(function(p, idx) {
+    var baseF = hz * p.r * drift;
+    var tauMax = (currentTimbre === 'mystic' || currentTimbre === 'earth') ? 30 : 15;
+    var tau = Math.min(p.tau, decay * 1.5); // tau limitado por decay del player
+    tau = Math.max(0.4, Math.min(tauMax, tau));
+
+    var pVol = vol * p.a * 0.3;
+    var attackDelay = idx * 0.003;
+
+    var panner = ctx.createStereoPanner();
+    var panScale = (currentTimbre === 'mystic') ? 0.90 : 0.65;
+    panner.pan.value = p.pan * panScale;
+
+    var env = ctx.createGain();
+    var attackTime = (currentTimbre === 'mystic' || currentTimbre === 'earth') ? 0.8 : 0.004;
+    env.gain.setValueAtTime(0, now + attackDelay);
+    env.gain.linearRampToValueAtTime(pVol, now + attackDelay + attackTime);
+    env.gain.setTargetAtTime(0, now + attackDelay + attackTime, tau);
+
+    var beatHz = p.beat * (0.8 + Math.random() * 0.4);
+
+    var oscA = ctx.createOscillator();
+    oscA.type = 'sine';
+    oscA.frequency.value = baseF - beatHz / 2;
+    oscA.detune.value = dt;
+
+    var oscB = ctx.createOscillator();
+    oscB.type = 'sine';
+    oscB.frequency.value = baseF + beatHz / 2;
+    oscB.detune.value = dt;
+
+    var gA = ctx.createGain(); gA.gain.value = 0.5;
+    var gB = ctx.createGain(); gB.gain.value = 0.5;
+
+    oscA.connect(gA); oscB.connect(gB);
+    gA.connect(env); gB.connect(env);
+    env.connect(panner);
+    panner.connect(noteGate);
+
+    oscA.start(now + attackDelay);
+    oscB.start(now + attackDelay);
+    oscA.stop(now + maxLife);
+    oscB.stop(now + maxLife);
+    oscs.push(oscA, oscB);
+  });
+
+  // Click transitorio (solo para timbres percusivos, no para mystic/earth)
+  if (currentTimbre !== 'mystic' && currentTimbre !== 'earth') {
+    var clickDur = 0.008;
+    var clickBuf = ctx.createBuffer(1, ctx.sampleRate * clickDur, ctx.sampleRate);
+    var clickData = clickBuf.getChannelData(0);
+    for (var i = 0; i < clickData.length; i++) {
+      clickData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.002));
+    }
+    var clickSrc = ctx.createBufferSource();
+    clickSrc.buffer = clickBuf;
+    var clickFilt = ctx.createBiquadFilter();
+    clickFilt.type = 'bandpass';
+    clickFilt.frequency.value = 3000;
+    clickFilt.Q.value = 1.0;
+    var clickGain = ctx.createGain();
+    clickGain.gain.value = vol * 0.08;
+    clickSrc.connect(clickFilt);
+    clickFilt.connect(clickGain);
+    clickGain.connect(noteGate);
+    clickSrc.start(now);
+  }
+
+  // Rastrear para poder parar
+  var entry = { gate: noteGate, oscs: oscs, stopTime: now + maxLife };
+  activeNodes.push(entry);
+
+  // Auto-limpiar cuando termine
+  setTimeout(function() {
+    var idx = activeNodes.indexOf(entry);
+    if (idx >= 0) activeNodes.splice(idx, 1);
+  }, maxLife * 1000 + 500);
+}
+
+// Silenciar TODAS las notas activas inmediatamente
+function killAllNotes() {
+  if (!ctx) return;
+  var now = ctx.currentTime;
+  activeNodes.forEach(function(entry) {
+    // Fade out rápido (100ms) para evitar click
+    entry.gate.gain.setTargetAtTime(0, now, 0.03);
+    // Parar osciladores tras el fade
+    entry.oscs.forEach(function(osc) {
+      try { osc.stop(now + 0.15); } catch(e) {}
+    });
+  });
+  activeNodes = [];
+}
+
+// ============================================================
+//  SEQUENCER — cada player tiene su propio tick
+// ============================================================
+
+function startPlayer(idx) {
+  var p = players[idx];
+  if (p.playing || p.patterns.length === 0) return;
+  p.playing = true;
+  p.step = 0;
+  p.patIdx = 0;
+  playerTick(idx);
+}
+
+function stopPlayer(idx) {
+  var p = players[idx];
+  p.playing = false;
+  if (p.timer) clearTimeout(p.timer);
+  // Limpiar highlights
+  document.querySelectorAll('#grid-' + idx + ' .p-row.playing').forEach(function(el) {
+    el.classList.remove('playing');
+  });
+}
+
+function playerTick(idx) {
+  var p = players[idx];
+  if (!p.playing) return;
+
+  var seqIdx = p.patIdx % p.sequence.length;
+  var patNum = p.sequence[seqIdx];
+  var pat = p.patterns[patNum];
+  if (!pat) { stopPlayer(idx); return; }
+
+  // Highlight
+  document.querySelectorAll('#grid-' + idx + ' .p-row.playing').forEach(function(el) {
+    el.classList.remove('playing');
+  });
+  var rowEl = document.getElementById('r-' + idx + '-' + patNum + '-' + p.step);
+  if (rowEl) {
+    rowEl.classList.add('playing');
+    rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // Status
+  var stEl = document.getElementById('st-' + idx);
+  if (stEl) stEl.textContent = pat.name + ' ' + (p.step + 1) + '/' + p.stepsPerPat;
+
+  // Tocar notas
+  if (!p.muted) {
+    var detune = (pat.detune || 0) + p.detune;
+    pat.notes.forEach(function(ch) {
+      var note = ch[p.step];
+      if (note) {
+        var hz = BASE_HZ * SCALE[note.idx];
+        var vol = note.vel * p.vol * 0.3;
+        playNote(hz, vol, p.decay, detune);
+
+        // Armonía
+        if (Math.random() < p.harmony) {
+          var harmR = HARM[Math.floor(Math.random() * HARM.length)];
+          var hDelay = 0.1 + Math.random() * 0.3;
+          setTimeout(function() {
+            playNote(hz * harmR, vol * 0.2, p.decay * 0.7, detune);
+          }, hDelay * 1000);
+        }
+      }
+    });
+  }
+
+  // Avanzar
+  p.step++;
+  if (p.step >= p.stepsPerPat) {
+    p.step = 0;
+    p.patIdx++;
+    if (p.patIdx >= p.sequence.length) {
+      p.patIdx = 0;
+      // Mutación sutil al repetir
+      if (p.sequence.length > 2 && Math.random() < 0.25) {
+        var a = Math.floor(Math.random() * p.sequence.length);
+        var b = Math.floor(Math.random() * p.sequence.length);
+        var tmp = p.sequence[a]; p.sequence[a] = p.sequence[b]; p.sequence[b] = tmp;
+      }
+    }
+  }
+
+  // Timing
+  var beatMs = (60 / p.bpm) * 1000 / 4;
+  var swing = (p.step % 2 === 1) ? beatMs * (p.swing || 0.15) : -beatMs * (p.swing || 0.15) * 0.5;
+  var nextMs = (beatMs + swing) * (0.95 + Math.random() * 0.10);
+
+  p.timer = setTimeout(function() { playerTick(idx); }, nextMs);
+}
+
+function startAll() {
+  if (!ctx) initAudio();
+  if (ctx.state === 'suspended') ctx.resume();
+  resumeDrone();
+  players.forEach(function(p, i) {
+    if (!p.playing && p.patterns.length > 0) startPlayer(i);
+  });
+  document.getElementById('btn-play').classList.add('active');
+}
+
+function stopAll() {
+  players.forEach(function(p, i) { stopPlayer(i); });
+  killAllNotes();
+  // Fade out drone también
+  if (droneGain) droneGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+  document.getElementById('btn-play').classList.remove('active');
+}
+
+var lastPresetKey = 'mm';
+function resumeDrone() {
+  if (droneGain && ctx) {
+    var preset = PRESETS[lastPresetKey] || PRESETS.mm;
+    var targetVol = preset.global.droneVol || 0.14;
+    droneGain.gain.setTargetAtTime(targetVol, ctx.currentTime, 0.3);
+  }
+}
+
+// ============================================================
+//  RENDER GRIDS
+// ============================================================
+
+function renderGrids() {
+  players.forEach(function(p, pIdx) {
+    var container = document.getElementById('grid-' + pIdx);
+    container.innerHTML = '';
+
+    p.patterns.forEach(function(pat, patNum) {
+      // Pattern header
+      var hdr = document.createElement('div');
+      hdr.style.cssText = 'font-size:10px;color:#445;padding:4px 4px 2px;border-top:1px solid #151520;';
+      var dt = pat.detune === 0 ? 'raiz' : (pat.detune > 0 ? '+' : '') + pat.detune + 'ct';
+      hdr.textContent = pat.name + ' [' + dt + ']';
+      container.appendChild(hdr);
+
+      for (var s = 0; s < p.stepsPerPat; s++) {
+        var row = document.createElement('div');
+        row.className = 'p-row';
+        row.id = 'r-' + pIdx + '-' + patNum + '-' + s;
+
+        var num = document.createElement('span');
+        num.className = 'step-n';
+        num.textContent = (s + 1).toString().padStart(2, '0');
+        row.appendChild(num);
+
+        pat.notes.forEach(function(ch) {
+          var cell = document.createElement('span');
+          cell.className = 'cell';
+          var note = ch[s];
+          if (note) {
+            cell.className += ' has-note';
+            cell.textContent = (NAMES[note.idx] || '?') + ' ' + Math.round(note.vel * 9);
+          } else {
+            cell.textContent = '---';
+          }
+          row.appendChild(cell);
+        });
+
+        container.appendChild(row);
+      }
+    });
+
+    // Info
+    var info = document.getElementById('info-' + pIdx);
+    if (info) info.textContent = p.patterns.length + ' pat, ' + p.sequence.length + ' seq, ' + p.bpm + ' bpm';
+  });
+}
+
+// ============================================================
+//  LOAD PRESET
+// ============================================================
+
+function loadPreset(key) {
+  var preset = PRESETS[key];
+  if (!preset) return;
+
+  lastPresetKey = key;
+  var wasPlaying = players.some(function(p) { return p.playing; });
+  stopAll();
+
+  // Timbre
+  currentTimbre = preset.global.timbre || 'bowl';
+
+  // Base frequency (per-preset)
+  if (preset.global.baseHz) {
+    BASE_HZ = preset.global.baseHz;
+  } else {
+    BASE_HZ = 54;
+  }
+
+  // Actualizar drone al nuevo baseHz
+  if (droneCarrier) {
+    var t = ctx.currentTime;
+    droneCarrier.frequency.setTargetAtTime(BASE_HZ, t, 0.5);
+    droneSub.frequency.setTargetAtTime(BASE_HZ / 2, t, 0.5);
+    droneFifth.frequency.setTargetAtTime(BASE_HZ * 1.5, t, 0.5);
+    // Mystic: sine puro (triangle a 36Hz genera armonicos asperos)
+    droneCarrier.type = (preset.global.timbre === 'mystic') ? 'sine' : 'triangle';
+    droneSub.type = (preset.global.timbre === 'mystic') ? 'sine' : 'triangle';
+  }
+
+  // Fifth volume (per-preset)
+  if (droneFifth && droneFifth._gainNode) {
+    droneFifth._gainNode.gain.setTargetAtTime(preset.global.fifthVol, ctx.currentTime, 0.3);
+  }
+
+  // Global
+  if (droneGain) droneGain.gain.setTargetAtTime(preset.global.droneVol, ctx.currentTime, 0.3);
+  var filterFreq = preset.global.filterHz || (250 * Math.pow(20, 1 - preset.global.warmth));
+  if (warmFilter) warmFilter.frequency.setTargetAtTime(filterFreq, ctx.currentTime, 0.3);
+
+  // Recrear reverb si el preset lo pide (mystic necesita mas larga y oscura)
+  if (preset.global.reverbDur && reverbNode) {
+    wetGain.disconnect(reverbNode);
+    reverbNode.disconnect(masterGain);
+    reverbNode = createReverb(preset.global.reverbDur, preset.global.reverbDecay || 1.5, preset.global.reverbDark || 0.80);
+    wetGain.connect(reverbNode);
+    reverbNode.connect(masterGain);
+  }
+  if (dryGain) dryGain.gain.setTargetAtTime(1 - preset.global.reverbMix, ctx.currentTime, 0.3);
+  if (wetGain) wetGain.gain.setTargetAtTime(preset.global.reverbMix, ctx.currentTime, 0.3);
+
+  // Players
+  preset.players.forEach(function(pp, i) {
+    var p = players[i];
+    p.bpm = pp.bpm;
+    p.vol = pp.vol;
+    p.decay = pp.decay;
+    p.harmony = pp.harmony;
+    p.patterns = pp.patterns.map(function(pat) {
+      return { name: pat.name, detune: pat.detune, notes: pat.notes };
+    });
+    p.sequence = pp.sequence.slice();
+    p.step = 0;
+    p.patIdx = 0;
+
+    // Update slider displays
+    updateLaneSliders(i);
+  });
+
+  renderGrids();
+  if (wasPlaying || !wasPlaying) startAll(); // siempre arranca con preset
+}
+
+function updateLaneSliders(idx) {
+  var p = players[idx];
+  var sliders = document.querySelectorAll('[data-lane="' + idx + '"]');
+  sliders.forEach(function(el) {
+    var param = el.dataset.param;
+    if (param === 'bpm') el.value = p.bpm;
+    else if (param === 'vol') el.value = Math.round(p.vol * 100);
+    else if (param === 'decay') el.value = p.decay;
+    else if (param === 'detune') el.value = p.detune;
+    el.dispatchEvent(new Event('input'));
+  });
+}
+
+// ============================================================
+//  GENERATE RANDOM
+// ============================================================
+
+function generateRandom() {
+  var DETUNE_POOL = [0, 0, 204, 204, 386, 498, 702, 884, 1200, -204, 102, -102];
+
+  players.forEach(function(p, pIdx) {
+    var nPat = 3 + Math.floor(Math.random() * 3);
+    p.patterns = [];
+
+    for (var pi = 0; pi < nPat; pi++) {
+      var notes = [[]];
+      var detune = DETUNE_POOL[Math.floor(Math.random() * DETUNE_POOL.length)];
+      var density = pIdx === 0 ? 0.20 : (pIdx === 1 ? 0.30 : 0.15);
+
+      // Generar motivo
+      var motifLen = 2 + Math.floor(Math.random() * 3);
+      var motif = [];
+      var lastN = p.noteRange[0] + Math.floor(Math.random() * (p.noteRange[1] - p.noteRange[0]));
+      for (var m = 0; m < motifLen; m++) {
+        motif.push(lastN);
+        lastN = Math.max(p.noteRange[0], Math.min(p.noteRange[1],
+          lastN + Math.floor(Math.random() * 3) - 1));
+      }
+
+      var mPos = 0;
+      for (var s = 0; s < 16; s++) {
+        if (Math.random() < density || (s % 4 === 0 && Math.random() < 0.5)) {
+          var idx = motif[mPos % motif.length];
+          mPos++;
+          if (Math.random() < 0.15) idx = Math.max(p.noteRange[0], Math.min(p.noteRange[1], idx + Math.floor(Math.random() * 3) - 1));
+          notes[0].push({ idx: idx, vel: 0.4 + Math.random() * 0.5 });
+        } else {
+          notes[0].push(null);
+        }
+      }
+
+      p.patterns.push({ name: 'Gen' + (pi + 1), detune: detune, notes: notes });
+    }
+
+    // Secuencia
+    p.sequence = [];
+    for (var i = 0; i < nPat * 2; i++) {
+      p.sequence.push(Math.floor(Math.random() * nPat));
+    }
+  });
+
+  renderGrids();
+}
+
+// ============================================================
+//  SCOPE
+// ============================================================
+
+function drawScope() {
+  var canvas = document.getElementById('scope');
+  var c = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+  if (!analyser) { requestAnimationFrame(drawScope); return; }
+
+  var data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteTimeDomainData(data);
+
+  c.fillStyle = '#08080e';
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.strokeStyle = '#334466';
+  c.lineWidth = 1;
+  c.beginPath();
+  var sw = canvas.width / data.length;
+  for (var i = 0; i < data.length; i++) {
+    var y = (data[i] / 128.0) * canvas.height / 2;
+    if (i === 0) c.moveTo(0, y); else c.lineTo(i * sw, y);
+  }
+  c.stroke();
+  requestAnimationFrame(drawScope);
+}
+
+// ============================================================
+//  CONTROLS
+// ============================================================
+
+function setupControls() {
+  // Lane sliders
+  document.querySelectorAll('.player-controls input[type=range]').forEach(function(el) {
+    el.addEventListener('input', function() {
+      var lane = Number(el.dataset.lane);
+      var param = el.dataset.param;
+      var val = Number(el.value);
+      var p = players[lane];
+      var display = '';
+
+      if (param === 'bpm') { p.bpm = val; display = val; }
+      else if (param === 'vol') { p.vol = val / 100; display = p.vol.toFixed(2); }
+      else if (param === 'decay') { p.decay = val; display = val; }
+      else if (param === 'detune') { p.detune = val; display = val; }
+
+      var valEl = document.getElementById('v-' + lane + '-' + param);
+      if (valEl) valEl.textContent = display;
+    });
+  });
+
+  // Mute buttons
+  document.querySelectorAll('.mute-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var lane = Number(btn.dataset.lane);
+      players[lane].muted = !players[lane].muted;
+      btn.classList.toggle('muted', players[lane].muted);
+    });
+  });
+
+  // Solo buttons
+  document.querySelectorAll('.solo-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var lane = Number(btn.dataset.lane);
+      var isSolo = !players[lane].muted && players.every(function(p, i) {
+        return i === lane || p.muted;
+      });
+      if (isSolo) {
+        // Unsolo: unmute all
+        players.forEach(function(p, i) {
+          p.muted = false;
+          document.querySelector('.mute-btn[data-lane="' + i + '"]').classList.remove('muted');
+        });
+      } else {
+        // Solo: mute others
+        players.forEach(function(p, i) {
+          p.muted = (i !== lane);
+          document.querySelector('.mute-btn[data-lane="' + i + '"]').classList.toggle('muted', i !== lane);
+        });
+      }
+    });
+  });
+
+  // Transport
+  document.getElementById('btn-play').addEventListener('click', function() {
+    if (players.some(function(p) { return p.playing; })) stopAll();
+    else startAll();
+  });
+  document.getElementById('btn-stop').addEventListener('click', stopAll);
+
+  // Presets
+  document.getElementById('btn-preset-mm').addEventListener('click', function() { loadPreset('mm'); });
+  document.getElementById('btn-preset-eno').addEventListener('click', function() { loadPreset('eno'); });
+  document.getElementById('btn-preset-deep').addEventListener('click', function() { loadPreset('deep'); });
+  document.getElementById('btn-preset-temple').addEventListener('click', function() { loadPreset('temple'); });
+  document.getElementById('btn-preset-mystic').addEventListener('click', function() { loadPreset('mystic'); });
+
+  // Regenerar
+  document.getElementById('btn-regen').addEventListener('click', function() {
+    var wasPlaying = players.some(function(p) { return p.playing; });
+    stopAll();
+    generateRandom();
+    if (wasPlaying) startAll();
+  });
+}
+
+// ============================================================
+//  INIT
+// ============================================================
+
+document.getElementById('overlay').addEventListener('click', function() {
+  this.classList.add('hidden');
+  initAudio();
+  loadPreset('mm'); // Arranca con Meditative Mind
+  drawScope();
+});
+
+setupControls();
+
+</script>
+</body>
+</html>

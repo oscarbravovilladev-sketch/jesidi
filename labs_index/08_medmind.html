@@ -1,0 +1,1356 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+  <meta charset="utf-8" />
+  <title>JESISI - Biometric FM</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #06000f;
+      color: #ddd;
+      font-family: monospace;
+    }
+
+    #overlay {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: radial-gradient(ellipse at center, #1a0a2e 0%, #06000f 70%);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 9999;
+      cursor: pointer;
+    }
+
+    #overlay .om { font-size: 80px; color: rgba(200,180,255,0.4); }
+    #overlay h1 {
+      font-size: 14px; letter-spacing: 4px; text-transform: uppercase;
+      color: rgba(200,180,255,0.6); margin-top: 16px;
+    }
+
+    #top-bar {
+      position: fixed; top: 10px; left: 10px; z-index: 10001;
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    #gui-toggle-btn, .set-btn {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: rgba(255,255,255,0.7);
+      font-size: 18px; width: 36px; height: 36px;
+      border-radius: 6px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      user-select: none; flex-shrink: 0;
+    }
+    .set-btn {
+      font-size: 11px; font-family: monospace; font-weight: bold;
+      width: auto; padding: 0 10px;
+    }
+    .set-btn.active {
+      background: rgba(150,120,255,0.3);
+      border-color: rgba(150,120,255,0.6);
+    }
+    #gui-toggle-btn:hover, .set-btn:hover { background: rgba(255,255,255,0.18); }
+
+    #sensor-info {
+      position: fixed; bottom: 12px; left: 12px; z-index: 11;
+      font-size: 11px; color: rgba(200,180,255,0.5);
+      display: flex; gap: 14px;
+    }
+    #sensor-info .val { color: rgba(200,180,255,0.85); }
+
+    #p5-canvas {
+      position: fixed; top: 0; left: 0; z-index: 5;
+      pointer-events: none;
+    }
+
+    .lil-gui.root {
+      z-index: 10000 !important;
+      right: 0 !important; margin: 0 !important;
+      width: 240px !important;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.7/lib/p5.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19/dist/lil-gui.umd.min.js"></script>
+</head>
+
+<body>
+  <div id="top-bar">
+    <button id="gui-toggle-btn" title="Config">&#9881;</button>
+    <button class="set-btn active" data-set="terra">TERRA <small style="opacity:0.5;font-size:8px">136</small></button>
+    <button class="set-btn" data-set="abismo">ABISMO <small style="opacity:0.5;font-size:8px">174</small></button>
+    <button class="set-btn" data-set="sangha">SANGHA <small style="opacity:0.5;font-size:8px">136</small></button>
+    <button class="set-btn" data-set="nectar">NÉCTAR <small style="opacity:0.5;font-size:8px">285</small></button>
+    <button class="set-btn" data-set="eter">ÉTER <small style="opacity:0.5;font-size:8px">174</small></button>
+    <button class="set-btn" data-set="vacio">VACÍO <small style="opacity:0.5;font-size:8px">136</small></button>
+    <button class="set-btn" data-set="cristal">CRISTAL <small style="opacity:0.5;font-size:8px">432</small></button>
+    <button class="set-btn" data-set="textura">TEXTURA <small style="opacity:0.5;font-size:8px">285</small></button>
+    <button id="mute-btn" class="set-btn" title="Mute">&#9836;</button>
+    <a href="../index.html" class="set-btn" title="Volver" style="text-decoration:none;">&#9670;</a>
+  </div>
+
+  <div id="overlay">
+    <div class="om">&#2384;</div>
+    <h1>click para iniciar</h1>
+  </div>
+
+  <div id="sensor-info">
+    <span>&#9829; <span class="val" id="v-hr">--</span></span>
+    <span>&#9729; <span class="val" id="v-br">--</span></span>
+    <span>&#9728; <span class="val" id="v-lux">--</span></span>
+    <span>&#8597; <span class="val" id="v-dist">--</span></span>
+    <span id="v-human" style="opacity:0.3">&#9679;</span>
+  </div>
+
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script>
+    // =============================================
+    // CONFIGURACION + FM SYNTHESIS + MQTT
+    // =============================================
+
+    // Frecuencias Solfeggio + chakra colors [R, G, B]
+    const FREQS = {
+      '136.1 OM':  { hz: 136.1, col: [160, 90, 255] },
+      '174 Dolor': { hz: 174,   col: [180, 40, 40] },
+      '285 Sanar': { hz: 285,   col: [200, 90, 40] },
+      '396 Raiz':  { hz: 396,   col: [220, 55, 55] },
+      '417 Cambio':{ hz: 417,   col: [230, 140, 50] },
+      '432 Univ.': { hz: 432,   col: [255, 220, 100] },
+      '528 Amor':  { hz: 528,   col: [80, 210, 130] },
+      '639 Nexo':  { hz: 639,   col: [60, 145, 220] },
+      '741 Intui.':{ hz: 741,   col: [90, 70, 185] },
+      '852 Spirit':{ hz: 852,   col: [155, 75, 205] },
+      '963 Corona':{ hz: 963,   col: [220, 205, 255] },
+    };
+
+    // Dropdown options para lil-gui {label: freqKey}
+    const FREQ_OPTIONS = {};
+    for (const k in FREQS) FREQ_OPTIONS[k] = k;
+
+    // --- Parametros ajustables ---
+    const P = {
+      freqKey: '136.1 OM',
+      fmRatio: 1,
+      fmIndex: 0.0,
+      subVol: 0.45,
+      subSubVol: 0.30,
+      fifthVol: 0.02,
+      padVol: 0.42,
+      pad2Vol: 0.38,
+      padDetune: 1,
+      subDetune: 0.6,
+      subSubDetune: 0.4,
+      drift: 0.0,
+      noiseVol: 0.04,
+      choirVol: 0.30,
+      choirOdd: 1.0,       // 0=solo pares (cuenco), 1=todos (con 3f,5f,7f)
+      texVol: 0.0,         // ruido textural alta-freq (bypassa warmth filter)
+      reverbMix: 0.55,
+      masterVol: 0.30,
+      warmth: 0.76,
+      // Biometrico
+      breathAMDepth: 0.0,
+      hrToFM: true,
+      hrFMMin: 0.0,
+      hrFMMax: 0.6,
+      luxToTimbre: true,
+      distToReverb: true,
+      // Visual
+      // Melodia
+      melActive: true,
+      melVol: 0.08,
+      melInterval: 9,
+      melDecay: 4,
+      melBell: 0.08,
+      melWarm: 0.5,       // 0=campana cristalina, 1=marimba/wood calido
+      melOctRange: 1.5,   // rango de octavas (1=solo fundamental, 3=amplio)
+      // Visual
+      vizRings: 12,
+      vizSpacing: 12,
+      vizGlow: 0.6,
+      vizSpeed: 0.4,
+      vizFFTAmp: 0.5,
+    };
+
+    // Presets — todos profundos, cada uno un paisaje diferente
+    const PRESETS = {
+      // TERRA — el zumbido de la tierra. Grave directo, fundamento.
+      terra:  { freqKey:'136.1 OM',   fmRatio:1, fmIndex:0.0, subVol:0.48, subSubVol:0.35, subDetune:0.6, subSubDetune:0.4, fifthVol:0.0,  padVol:0.35, pad2Vol:0.32, padDetune:1,   drift:0.0, noiseVol:0.03, choirVol:0.30, choirOdd:1.0, texVol:0.0, breathAMDepth:0.0, reverbMix:0.50, masterVol:0.30, melVol:0.06, melInterval:12, melDecay:5, melBell:0.02, melWarm:0.8, melOctRange:1.5, warmth:0.80 },
+      // ABISMO — el vacio antes de todo. Sub-sub domina, reverb inmenso.
+      abismo: { freqKey:'174 Dolor',  fmRatio:1, fmIndex:0.0, subVol:0.45, subSubVol:0.40, subDetune:0.5, subSubDetune:0.3, fifthVol:0.0,  padVol:0.30, pad2Vol:0.26, padDetune:0.8, drift:0.0, noiseVol:0.05, choirVol:0.20, choirOdd:0.8, texVol:0.0, breathAMDepth:0.0, reverbMix:0.70, masterVol:0.26, melVol:0.05, melInterval:16, melDecay:8, melBell:0.01, melWarm:0.9, melOctRange:1.5, warmth:0.84 },
+      // SANGHA — circulo de voces. Pads anchos, coro prominente.
+      sangha: { freqKey:'136.1 OM',   fmRatio:1, fmIndex:0.0, subVol:0.42, subSubVol:0.30, subDetune:0.8, subSubDetune:0.5, fifthVol:0.01, padVol:0.50, pad2Vol:0.46, padDetune:1.5, drift:0.0, noiseVol:0.04, choirVol:0.40, choirOdd:1.0, texVol:0.0, breathAMDepth:0.0, reverbMix:0.55, masterVol:0.28, melVol:0.09, melInterval:6,  melDecay:3.5, melBell:0.03, melWarm:0.7, melOctRange:2, warmth:0.78 },
+      // NECTAR — dulzura profunda. Melodias que se disuelven en el espacio.
+      nectar: { freqKey:'285 Sanar',  fmRatio:1, fmIndex:0.0, subVol:0.45, subSubVol:0.32, subDetune:0.6, subSubDetune:0.4, fifthVol:0.01, padVol:0.40, pad2Vol:0.36, padDetune:1,   drift:0.0, noiseVol:0.04, choirVol:0.35, choirOdd:1.0, texVol:0.0, breathAMDepth:0.0, reverbMix:0.58, masterVol:0.26, melVol:0.08, melInterval:8,  melDecay:5, melBell:0.02, melWarm:0.6, melOctRange:2, warmth:0.80 },
+      // ETER — entre dimensiones. Espacioso, profundo, sin aristas.
+      eter:   { freqKey:'174 Dolor',  fmRatio:1, fmIndex:0.0, subVol:0.45, subSubVol:0.35, subDetune:0.5, subSubDetune:0.3, fifthVol:0.0,  padVol:0.38, pad2Vol:0.34, padDetune:1,   drift:0.0, noiseVol:0.03, choirVol:0.25, choirOdd:0.6, texVol:0.03, breathAMDepth:0.0, reverbMix:0.65, masterVol:0.24, melVol:0.06, melInterval:11, melDecay:6, melBell:0.02, melWarm:0.8, melOctRange:1.5, warmth:0.82 },
+      // VACIO — el silencio entre pensamientos. Casi todo reverb, casi nada directo.
+      vacio:  { freqKey:'136.1 OM',   fmRatio:1, fmIndex:0.0, subVol:0.38, subSubVol:0.42, subDetune:0.4, subSubDetune:0.3, fifthVol:0.0,  padVol:0.28, pad2Vol:0.24, padDetune:0.8, drift:0.0, noiseVol:0.02, choirVol:0.15, choirOdd:0.5, texVol:0.0, breathAMDepth:0.0, reverbMix:0.75, masterVol:0.18, melVol:0.04, melInterval:18, melDecay:10, melBell:0.01, melWarm:0.9, melOctRange:1.5, warmth:0.86 },
+      // CRISTAL — cuenco cantante puro. Solo armonicos pares, transparente como cristal.
+      cristal:{ freqKey:'432 Univ.',  fmRatio:1, fmIndex:0.0, subVol:0.42, subSubVol:0.28, subDetune:0.5, subSubDetune:0.3, fifthVol:0.0,  padVol:0.35, pad2Vol:0.32, padDetune:0.8, drift:0.0, noiseVol:0.01, choirVol:0.38, choirOdd:0.0, texVol:0.0, breathAMDepth:0.0, reverbMix:0.45, masterVol:0.28, melVol:0.06, melInterval:12, melDecay:5, melBell:0.03, melWarm:0.6, melOctRange:1.5, warmth:0.72 },
+      // TEXTURA — atmosfera densa sin frecuencias puras. Ruido filtrado, centroide alto.
+      textura:{ freqKey:'285 Sanar',  fmRatio:1, fmIndex:0.003, subVol:0.40, subSubVol:0.25, subDetune:0.7, subSubDetune:0.5, fifthVol:0.01, padVol:0.38, pad2Vol:0.34, padDetune:1.2, drift:0.0, noiseVol:0.06, choirVol:0.35, choirOdd:1.0, texVol:0.12, breathAMDepth:0.0, reverbMix:0.55, masterVol:0.24, melVol:0.07, melInterval:10, melDecay:4, melBell:0.04, melWarm:0.4, melOctRange:2, warmth:0.50 },
+    };
+
+    // --- Estado sensor ---
+    const sensor = { hr: 0, br: 0, dist: 0, lux: 0, human: false, bp: 0, hp: 0, tp: 0 };
+    let sensorActive = false;
+
+    // --- Simulacion (demo sin hardware) ---
+    let demoMode = true;
+    let demoTimer = null;
+
+    function startDemo() {
+      if (demoTimer) return;
+      sensorActive = true;
+      sensor.human = true;
+      // Valores base realistas
+      const base = { hr: 68, br: 14, lux: 45, dist: 80 };
+      demoTimer = setInterval(() => {
+        if (!demoMode) return;
+        const t = Date.now() / 1000;
+        // Variaciones amplias para que se noten claramente
+        sensor.hr = base.hr + Math.sin(t * 0.06) * 15 + Math.sin(t * 0.17) * 8;
+        sensor.br = base.br + Math.sin(t * 0.03) * 4 + Math.sin(t * 0.09) * 2;
+        sensor.lux = base.lux + Math.sin(t * 0.015) * 40 + Math.sin(t * 0.06) * 20;
+        sensor.dist = base.dist + Math.sin(t * 0.04) * 40;
+        sensor.bp = Math.sin(t * sensor.br / 60 * Math.PI * 2);
+        sensor.hp = Math.sin(t * sensor.hr / 60 * Math.PI * 2);
+
+        // Actualizar DOM
+        domHR.textContent = sensor.hr.toFixed(0) + ' bpm';
+        domBR.textContent = sensor.br.toFixed(1) + ' /m';
+        domLux.textContent = sensor.lux.toFixed(0) + ' lx';
+        domDist.textContent = sensor.dist.toFixed(0) + ' cm';
+        domHuman.style.opacity = '1';
+        domHuman.style.color = '#80ff90';
+
+        updateFromSensor();
+      }, 300);
+    }
+
+    function stopDemo() {
+      if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+      sensorActive = false;
+      // Volver a estado neutro (sin modulacion biometrica)
+      if (synth.ctx) {
+        smooth(synth.breathLFO.frequency, 0.25, 0.3);
+        updateSynthParams();
+      }
+      domHR.textContent = '--';
+      domBR.textContent = '--';
+      domLux.textContent = '--';
+      domDist.textContent = '--';
+      domHuman.style.opacity = '0.3';
+      domHuman.style.color = '';
+    }
+
+    // --- Synth state ---
+    let systemStarted = false;
+    const synth = {};
+
+    // DOM cache
+    const domHR = document.getElementById('v-hr');
+    const domBR = document.getElementById('v-br');
+    const domLux = document.getElementById('v-lux');
+    const domDist = document.getElementById('v-dist');
+    const domHuman = document.getElementById('v-human');
+
+    // Escala exponencial: w=0→5000Hz(bright), w=0.5→1100Hz, w=0.6→830Hz(Meditative Mind), w=1→250Hz
+    function warmthToHz(w) { return 250 * Math.pow(20, 1 - w); }
+
+    // Forma de onda "voz" — calida, pocos armonicos suaves (NO transformador)
+    // Decaimiento rapido = sonido redondo, profundo, como voces lejanas
+    function createVoiceWave(ctx) {
+      const n = 12;
+      const real = new Float32Array(n);
+      const imag = new Float32Array(n);
+      real[0] = 0;
+      imag[1] = 1.0;     // fundamental dominante
+      imag[2] = 0.3;     // 2do — suave
+      imag[3] = 0.2;     // 3ro — calor
+      imag[4] = 0.08;    // 4to — apenas
+      imag[5] = 0.12;    // 5to (impar) — un poco mas
+      imag[6] = 0.03;    // 6to — casi nada
+      imag[7] = 0.06;    // 7mo (impar) — toque
+      imag[8] = 0.02;
+      imag[9] = 0.03;
+      imag[10] = 0.01;
+      imag[11] = 0.015;
+      return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+    }
+    // Baja frecuencias altas a sub-octavas profundas (max ~200Hz carrier)
+    // El coro de parciales (2f,3f,4f,6f,8f) alcanza la freq solfeggio original
+    // Ej: 852Hz → 852/8=106.5Hz carrier, choir 8f=852Hz
+    function getFreq() {
+      var hz = FREQS[P.freqKey].hz;
+      while (hz > 200) hz /= 2;
+      return hz;
+    }
+    function getColor() { return FREQS[P.freqKey].col; }
+
+    // --- Smooth param helper ---
+    function smooth(param, val, time) {
+      param.setTargetAtTime(val, synth.ctx.currentTime, time || 0.3);
+    }
+
+    // --- Crear reverb sintetico ---
+    function createReverb(ctx, duration, decay, darkness) {
+      const len = ctx.sampleRate * duration;
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+        }
+        // Simple lowpass on impulse for dark/warm reverb
+        if (darkness) {
+          for (let i = 1; i < len; i++) {
+            d[i] = d[i] * (1 - darkness) + d[i - 1] * darkness;
+          }
+        }
+      }
+      const conv = ctx.createConvolver();
+      conv.buffer = buf;
+      return conv;
+    }
+
+    // --- Init FM Synth ---
+    function initSynth() {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      synth.ctx = ctx;
+      const hz = getFreq();
+
+      // Forma de onda "voz" — armonicos ricos como coro gregoriano
+      synth.voiceWave = createVoiceWave(ctx);
+
+      // Carrier — sine puro (como un cuenco tibetano)
+      synth.carrier = ctx.createOscillator();
+      synth.carrier.type = 'sine';
+      synth.carrier.frequency.value = hz;
+
+      // Modulator → carrier.frequency (FM minima, solo para micro-textura)
+      synth.mod = ctx.createOscillator();
+      synth.mod.type = 'sine';
+      synth.mod.frequency.value = hz * P.fmRatio;
+      synth.modGain = ctx.createGain();
+      synth.modGain.gain.value = hz * P.fmRatio * P.fmIndex;
+      synth.mod.connect(synth.modGain);
+      synth.modGain.connect(synth.carrier.frequency);
+
+      // Sub oscillator pair (-1 octave) — sine puro
+      synth.sub = ctx.createOscillator();
+      synth.sub.type = 'sine';
+      synth.sub.frequency.value = hz / 2;
+      synth.sub.detune.value = P.subDetune;
+      synth.subGain = ctx.createGain();
+      synth.subGain.gain.value = P.subVol;
+      synth.sub.connect(synth.subGain);
+
+      // AM independiente para sub-bass — el grave "respira" solo
+      // Buffer largo (20s) para que LP 0.09Hz deje pasar energia (min freq = 0.05Hz)
+      var subAMLen = Math.floor(ctx.sampleRate * 20.3);
+      var subAMBuf = ctx.createBuffer(1, subAMLen, ctx.sampleRate);
+      var subAMData = subAMBuf.getChannelData(0);
+      for (var si = 0; si < subAMLen; si++) subAMData[si] = Math.random() * 2 - 1;
+      synth.subAMSrc = ctx.createBufferSource();
+      synth.subAMSrc.buffer = subAMBuf;
+      synth.subAMSrc.loop = true;
+      var subAMLP = ctx.createBiquadFilter();
+      subAMLP.type = 'lowpass';
+      subAMLP.frequency.value = 0.09; // ~11s ciclo
+      subAMLP.Q.value = 0.5;
+      synth.subAMSrc.connect(subAMLP);
+      synth.subAMScale = ctx.createGain();
+      synth.subAMScale.gain.value = P.subVol * 0.30; // 30% depth — variacion sutil pero viva
+      subAMLP.connect(synth.subAMScale);
+      synth.subAMScale.connect(synth.subGain.gain);
+
+      synth.subPad = ctx.createOscillator();
+      synth.subPad.type = 'sine';
+      synth.subPad.frequency.value = hz / 2;
+      synth.subPad.detune.value = -P.subDetune;
+      // Atenuado: 25% del principal — crea textura sutil, no olas
+      synth.subPadAtten = ctx.createGain();
+      synth.subPadAtten.gain.value = 0.12;
+      synth.subPad.connect(synth.subPadAtten);
+      synth.subPadAtten.connect(synth.subGain);
+
+      // Sub-sub oscillator pair (-2 octaves) — sine puro, se siente no se oye
+      synth.subSub = ctx.createOscillator();
+      synth.subSub.type = 'sine';
+      synth.subSub.frequency.value = hz / 4;
+      synth.subSub.detune.value = P.subSubDetune;
+      synth.subSubGain = ctx.createGain();
+      synth.subSubGain.gain.value = P.subSubVol;
+      synth.subSub.connect(synth.subSubGain);
+
+      // AM independiente para sub-sub — el infrasonido se acerca y se aleja
+      // Buffer largo (25s) para que LP 0.065Hz deje pasar energia (min freq = 0.04Hz)
+      var ssAMLen = Math.floor(ctx.sampleRate * 25.1);
+      var ssAMBuf = ctx.createBuffer(1, ssAMLen, ctx.sampleRate);
+      var ssAMData = ssAMBuf.getChannelData(0);
+      for (var ssi = 0; ssi < ssAMLen; ssi++) ssAMData[ssi] = Math.random() * 2 - 1;
+      synth.ssAMSrc = ctx.createBufferSource();
+      synth.ssAMSrc.buffer = ssAMBuf;
+      synth.ssAMSrc.loop = true;
+      var ssAMLP = ctx.createBiquadFilter();
+      ssAMLP.type = 'lowpass';
+      ssAMLP.frequency.value = 0.065; // ~15s ciclo
+      ssAMLP.Q.value = 0.5;
+      synth.ssAMSrc.connect(ssAMLP);
+      synth.ssAMScale = ctx.createGain();
+      synth.ssAMScale.gain.value = P.subSubVol * 0.35; // 35% depth — se siente, no satura
+      ssAMLP.connect(synth.ssAMScale);
+      synth.ssAMScale.connect(synth.subSubGain.gain);
+
+      synth.subSubPad = ctx.createOscillator();
+      synth.subSubPad.type = 'sine';
+      synth.subSubPad.frequency.value = hz / 4;
+      synth.subSubPad.detune.value = -P.subSubDetune;
+      // Atenuado: 20% del principal — apenas perceptible, crea paisaje lento
+      synth.subSubPadAtten = ctx.createGain();
+      synth.subSubPadAtten.gain.value = 0.10;
+      synth.subSubPad.connect(synth.subSubPadAtten);
+      synth.subSubPadAtten.connect(synth.subSubGain);
+
+      // Fifth (+perfect fifth)
+      synth.fifth = ctx.createOscillator();
+      synth.fifth.type = 'sine';
+      synth.fifth.frequency.value = hz * 1.5;
+      synth.fifthGain = ctx.createGain();
+      synth.fifthGain.gain.value = P.fifthVol;
+      synth.fifth.connect(synth.fifthGain);
+
+      // Pad 1 (detuned +cents — beating con pad2 = corazon del drone)
+      synth.pad = ctx.createOscillator();
+      synth.pad.type = 'sine';
+      synth.pad.frequency.value = hz;
+      synth.pad.detune.value = P.padDetune;
+      synth.padGain = ctx.createGain();
+      synth.padGain.gain.value = P.padVol;
+      synth.pad.connect(synth.padGain);
+
+      // Pad 2 (detuned -cents — el par crea chorus/beating natural)
+      synth.pad2 = ctx.createOscillator();
+      synth.pad2.type = 'sine';
+      synth.pad2.frequency.value = hz;
+      synth.pad2.detune.value = -P.padDetune;
+      synth.pad2Gain = ctx.createGain();
+      synth.pad2Gain.gain.value = P.pad2Vol;
+      synth.pad2.connect(synth.pad2Gain);
+
+      // === CORO DE PARCIALES — "voces desde el interior del atomo" ===
+      // Basado en analisis espectral profundo de Meditative Mind:
+      // - Los tracks reales tienen 8+ armonicos fuertes (NO seno puro)
+      // - Cada armonico varia independientemente en amplitud (30-55%)
+      // - Leve inharmonicidad (cents de desviacion = caracter de cuenco cantante)
+      // - La clave: armonicos INDEPENDIENTES, no bloqueados como en PeriodicWave
+      synth.choir = [];
+      synth.choirAMSources = [];
+      synth.choirRatios = [];
+      synth.choirGains = [];      // para control dinamico por parcial
+      synth.choirAMScales = [];   // para escalar AM por parcial
+      synth.choirBaseVols = [];   // volumen base de cada parcial
+      synth.choirAMDepths = [];   // profundidad AM de cada parcial
+      synth.choirIsOdd = [];      // true si el parcial es impar (3f,5f,7f)
+      const choirDef = [
+        // [ratio, vol, amDepth, inharmCents, noiseLP_Hz, noiseDuration_s]
+        // BUFFERS LARGOS: duracion >> 1/LP para que la modulacion realmente funcione
+        // AM lenta (0.03-0.08Hz) y profunda (55-85%) = glacial, no tremolo
+        [2.0,  0.25, 0.60,   8.0, 0.08, 23.1],   // 2f — par, emerge y se desvanece
+        [3.0,  0.12, 0.70, -12.0, 0.05, 31.3],   // 3f — IMPAR, fantasma (controlado por choirOdd)
+        [4.0,  0.30, 0.55,  15.0, 0.07, 27.7],   // 4f — par, shimmer de cuenco cantante
+        [5.0,  0.06, 0.75,  18.0, 0.04, 33.7],   // 5f — IMPAR, sutil (controlado por choirOdd)
+        [6.0,  0.08, 0.80,  -8.0, 0.03, 43.1],   // 6f — par, efimero
+        [7.0,  0.04, 0.85, -15.0, 0.03, 39.3],   // 7f — IMPAR, apenas ahi (controlado por choirOdd)
+        [8.0,  0.15, 0.65,  22.0, 0.04, 37.9],   // 8f — par, eco metalico distante
+      ];
+
+      synth.choirMaster = ctx.createGain();
+      synth.choirMaster.gain.value = P.choirVol;
+
+      choirDef.forEach(function(def) {
+        var ratio = def[0], vol = def[1], amDepth = def[2];
+        var cents = def[3], noiseHz = def[4], noiseDur = def[5];
+        var isOdd = (ratio % 2 !== 0); // 3f, 5f, 7f son impares
+        var oddScale = isOdd ? P.choirOdd : 1.0;
+
+        var osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = hz * ratio;
+        osc.detune.value = cents;
+
+        var gain = ctx.createGain();
+        gain.gain.value = vol * oddScale;
+
+        // AM desde ruido — cada parcial "respira" independientemente
+        // Buffer LARGO (23-43s) para que el LP (0.03-0.08Hz) deje pasar energia
+        var amLen = Math.floor(ctx.sampleRate * noiseDur);
+        var amBuf = ctx.createBuffer(1, amLen, ctx.sampleRate);
+        var amData = amBuf.getChannelData(0);
+        for (var i = 0; i < amLen; i++) amData[i] = Math.random() * 2 - 1;
+        var amSrc = ctx.createBufferSource();
+        amSrc.buffer = amBuf;
+        amSrc.loop = true;
+        var amLP = ctx.createBiquadFilter();
+        amLP.type = 'lowpass';
+        amLP.frequency.value = noiseHz;
+        amLP.Q.value = 0.5;
+        amSrc.connect(amLP);
+        var amScale = ctx.createGain();
+        amScale.gain.value = vol * amDepth * oddScale;
+        amLP.connect(amScale);
+        amScale.connect(gain.gain); // modula la ganancia del parcial
+
+        osc.connect(gain);
+        gain.connect(synth.choirMaster);
+
+        synth.choir.push(osc);
+        synth.choirAMSources.push(amSrc);
+        synth.choirRatios.push(ratio);
+        synth.choirGains.push(gain);
+        synth.choirAMScales.push(amScale);
+        synth.choirBaseVols.push(vol);
+        synth.choirAMDepths.push(amDepth);
+        synth.choirIsOdd.push(isOdd);
+      });
+
+      // Mix bus
+      synth.dryGain = ctx.createGain();
+      synth.dryGain.gain.value = 1 - P.reverbMix;
+      synth.wetGain = ctx.createGain();
+      synth.wetGain.gain.value = P.reverbMix;
+
+      synth.carrier.connect(synth.dryGain);
+      synth.carrier.connect(synth.wetGain);
+      synth.subGain.connect(synth.dryGain);
+      synth.subGain.connect(synth.wetGain);
+      synth.subSubGain.connect(synth.dryGain);
+      synth.subSubGain.connect(synth.wetGain);
+      synth.fifthGain.connect(synth.dryGain);
+      synth.fifthGain.connect(synth.wetGain);
+      synth.padGain.connect(synth.dryGain);
+      synth.padGain.connect(synth.wetGain);
+      synth.pad2Gain.connect(synth.dryGain);
+      synth.pad2Gain.connect(synth.wetGain);
+      synth.choirMaster.connect(synth.dryGain);
+      synth.choirMaster.connect(synth.wetGain);
+
+      // Reverb (muy oscuro, largo — crea el ESPACIO donde vive el sonido)
+      synth.reverb = createReverb(ctx, 9, 1.5, 0.88);
+      synth.wetGain.connect(synth.reverb);
+
+      // Warmth filter (lowpass — el secreto del sonido Meditative Mind)
+      synth.warmFilter = ctx.createBiquadFilter();
+      synth.warmFilter.type = 'lowpass';
+      synth.warmFilter.frequency.value = warmthToHz(P.warmth);
+      synth.warmFilter.Q.value = 0.7;
+
+      // Filter drift — ruido modula el warmth filter glacialmente
+      // El centroide espectral varia ~20% en los tracks reales = timbre que "muta"
+      // Buffer largo (28s) para que LP 0.05Hz funcione correctamente
+      var filtDriftLen = Math.floor(ctx.sampleRate * 28.3);
+      var filtDriftBuf = ctx.createBuffer(1, filtDriftLen, ctx.sampleRate);
+      var filtDriftData = filtDriftBuf.getChannelData(0);
+      for (var fi = 0; fi < filtDriftLen; fi++) filtDriftData[fi] = Math.random() * 2 - 1;
+      synth.filterDriftSrc = ctx.createBufferSource();
+      synth.filterDriftSrc.buffer = filtDriftBuf;
+      synth.filterDriftSrc.loop = true;
+      var filtDriftLP = ctx.createBiquadFilter();
+      filtDriftLP.type = 'lowpass';
+      filtDriftLP.frequency.value = 0.05; // ~20s ciclo
+      filtDriftLP.Q.value = 0.5;
+      synth.filterDriftSrc.connect(filtDriftLP);
+      synth.filterDriftScale = ctx.createGain();
+      synth.filterDriftScale.gain.value = warmthToHz(P.warmth) * 0.15; // ±15% del cutoff
+      filtDriftLP.connect(synth.filterDriftScale);
+      synth.filterDriftScale.connect(synth.warmFilter.frequency);
+
+      // Master
+      synth.master = ctx.createGain();
+      synth.master.gain.value = P.masterVol;
+      synth.dryGain.connect(synth.warmFilter);
+      synth.reverb.connect(synth.warmFilter);
+      synth.warmFilter.connect(synth.master);
+
+      // Analog drift — ruido filtrado modula el pitch (aleatorio, sin patron)
+      // Esto rompe la perfeccion digital sin crear ondas ciclicas perceptibles
+      function createDriftNoise(ctx, cutoffHz) {
+        const len = ctx.sampleRate * 4; // 4 segundos de ruido, looped
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = cutoffHz; // muy bajo = movimiento lento
+        lp.Q.value = 0.5;
+        src.connect(lp);
+        return { src: src, output: lp };
+      }
+
+      // Drift para carrier+pads (ruido filtrado a 2Hz = movimiento lento aleatorio)
+      const drift1 = createDriftNoise(ctx, 2);
+      synth.driftNoise1 = drift1.src;
+      synth.driftGain = ctx.createGain();
+      synth.driftGain.gain.value = 0.4; // ±0.4 Hz — imperceptible pero rompe la pureza
+      drift1.output.connect(synth.driftGain);
+      synth.driftGain.connect(synth.carrier.frequency);
+      synth.driftGain.connect(synth.pad.frequency);
+      synth.driftGain.connect(synth.pad2.frequency);
+
+      // Drift independiente para sub (movimiento diferente = mas organico)
+      const drift2 = createDriftNoise(ctx, 1.5);
+      synth.driftNoise2 = drift2.src;
+      synth.driftGain2 = ctx.createGain();
+      synth.driftGain2.gain.value = 0.2;
+      drift2.output.connect(synth.driftGain2);
+      synth.driftGain2.connect(synth.sub.frequency);
+      synth.driftGain2.connect(synth.subPad.frequency);
+
+      // Drift independiente para sub-sub (aun mas lento)
+      const drift3 = createDriftNoise(ctx, 0.8);
+      synth.driftNoise3 = drift3.src;
+      synth.driftGain3 = ctx.createGain();
+      synth.driftGain3.gain.value = 0.15;
+      drift3.output.connect(synth.driftGain3);
+      synth.driftGain3.connect(synth.subSub.frequency);
+      synth.driftGain3.connect(synth.subSubPad.frequency);
+
+      // Drift proporcional para choir (cada parcial drift × su ratio)
+      synth.choir.forEach(function(osc, i) {
+        var dg = ctx.createGain();
+        dg.gain.value = synth.choirRatios[i] * 0.4;
+        drift1.output.connect(dg);
+        dg.connect(osc.frequency);
+      });
+
+      // Noise layer — aire/aliento organico (rompe la pureza sinusoidal)
+      const noiseLen = ctx.sampleRate * 2;
+      const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+      const nd = noiseBuf.getChannelData(0);
+      for (let i = 0; i < noiseLen; i++) nd[i] = Math.random() * 2 - 1;
+      synth.noise = ctx.createBufferSource();
+      synth.noise.buffer = noiseBuf;
+      synth.noise.loop = true;
+      synth.noiseFilter = ctx.createBiquadFilter();
+      synth.noiseFilter.type = 'lowpass';
+      synth.noiseFilter.frequency.value = 250; // solo frecuencias graves del ruido
+      synth.noiseFilter.Q.value = 0.5;
+      synth.noiseGain = ctx.createGain();
+      synth.noiseGain.gain.value = P.noiseVol;
+      synth.noise.connect(synth.noiseFilter);
+      synth.noiseFilter.connect(synth.noiseGain);
+      synth.noiseGain.connect(synth.dryGain); // solo dry, sin reverb
+
+      // Textural noise layer — atmosfera alta-frecuencia (bypassa warmth filter)
+      // Para sonidos tipo example16: "sintesis sin frecuencias puras"
+      // Ruido bandpass ~600-2000Hz que va directo a master, sin ser filtrado
+      var texLen = ctx.sampleRate * 3;
+      var texBuf = ctx.createBuffer(1, texLen, ctx.sampleRate);
+      var texD = texBuf.getChannelData(0);
+      for (var ti = 0; ti < texLen; ti++) texD[ti] = Math.random() * 2 - 1;
+      synth.texNoise = ctx.createBufferSource();
+      synth.texNoise.buffer = texBuf;
+      synth.texNoise.loop = true;
+      synth.texFilter = ctx.createBiquadFilter();
+      synth.texFilter.type = 'bandpass';
+      synth.texFilter.frequency.value = 900;
+      synth.texFilter.Q.value = 0.7; // ancho, cubre ~400-2000Hz
+      synth.texGain = ctx.createGain();
+      synth.texGain.gain.value = P.texVol;
+      synth.texNoise.connect(synth.texFilter);
+      synth.texFilter.connect(synth.texGain);
+      // AM lenta sobre la textura para que "respire"
+      var texAMLen = Math.floor(ctx.sampleRate * 19.7);
+      var texAMBuf = ctx.createBuffer(1, texAMLen, ctx.sampleRate);
+      var texAMData = texAMBuf.getChannelData(0);
+      for (var tai = 0; tai < texAMLen; tai++) texAMData[tai] = Math.random() * 2 - 1;
+      synth.texAMSrc = ctx.createBufferSource();
+      synth.texAMSrc.buffer = texAMBuf;
+      synth.texAMSrc.loop = true;
+      var texAMLP = ctx.createBiquadFilter();
+      texAMLP.type = 'lowpass';
+      texAMLP.frequency.value = 0.08;
+      texAMLP.Q.value = 0.5;
+      synth.texAMSrc.connect(texAMLP);
+      synth.texAMScale = ctx.createGain();
+      synth.texAMScale.gain.value = P.texVol * 0.5; // 50% depth
+      texAMLP.connect(synth.texAMScale);
+      synth.texAMScale.connect(synth.texGain.gain);
+      // Textural noise bypassa warmth filter, va directo a master
+      synth.texGain.connect(synth.master);
+
+      // Breath LFO → amplitude modulation on master
+      synth.breathLFO = ctx.createOscillator();
+      synth.breathLFO.type = 'sine';
+      synth.breathLFO.frequency.value = 0.25; // ~15 br/min default
+      synth.breathAM = ctx.createGain();
+      synth.breathAM.gain.value = P.breathAMDepth;
+      synth.breathLFO.connect(synth.breathAM);
+      synth.breathAM.connect(synth.master.gain);
+
+      // Bus independiente para melodia (no pasa por master del drone)
+      synth.melBus = ctx.createGain();
+      synth.melBus.gain.value = 1.0;
+
+      // Reverb exclusivo para melodia (largo, muy oscuro — notas que se disuelven en el espacio)
+      synth.melReverb = createReverb(ctx, 7, 1.5, 0.85);
+
+      // Analyser (mezcla drone + melodia)
+      synth.analyser = ctx.createAnalyser();
+      synth.analyser.fftSize = 256;
+      synth.analyser.smoothingTimeConstant = 0.85;
+      synth.master.connect(synth.analyser);
+      // Filtro calido para melodia (ligeramente mas abierto que el drone)
+      synth.melFilter = ctx.createBiquadFilter();
+      synth.melFilter.type = 'lowpass';
+      synth.melFilter.frequency.value = warmthToHz(P.warmth) * 2;
+      synth.melFilter.Q.value = 0.5;
+      synth.melBus.connect(synth.melFilter);
+      synth.melFilter.connect(synth.analyser);
+
+      // Limiter — evita distorsion cuando se apilan notas polifonicas + drone + sub-sub
+      synth.limiter = ctx.createDynamicsCompressor();
+      synth.limiter.threshold.value = -6;   // empieza a comprimir a -6 dB
+      synth.limiter.knee.value = 6;         // transicion suave
+      synth.limiter.ratio.value = 12;       // compresion agresiva en picos
+      synth.limiter.attack.value = 0.002;   // reacciona rapido a picos
+      synth.limiter.release.value = 0.15;   // suelta suave
+      synth.analyser.connect(synth.limiter);
+      synth.limiter.connect(ctx.destination);
+
+      synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
+
+      // Start all oscillators + choir + AM noise sources
+      [synth.carrier, synth.mod, synth.sub, synth.subPad, synth.subSub, synth.subSubPad, synth.fifth, synth.pad, synth.pad2, synth.breathLFO, synth.driftNoise1, synth.driftNoise2, synth.driftNoise3, synth.noise, synth.subAMSrc, synth.ssAMSrc, synth.filterDriftSrc, synth.texNoise, synth.texAMSrc]
+        .concat(synth.choir).concat(synth.choirAMSources)
+        .forEach(o => o.start());
+
+      // Fade in suave
+      synth.master.gain.value = 0;
+      smooth(synth.master.gain, P.masterVol * (1 - P.breathAMDepth), 1.0);
+
+      // Iniciar melodia tras breve pausa (que el drone se establezca primero)
+      synth.melTimer = setTimeout(playMelodyNote, 3000);
+    }
+
+    // --- Actualizar frecuencia base (fade out → cambiar → fade in) ---
+    let freqChanging = false;
+    function setFreq(hz) {
+      if (!synth.ctx || freqChanging) return;
+      freqChanging = true;
+      const now = synth.ctx.currentTime;
+
+      // Fade out suave
+      synth.master.gain.cancelScheduledValues(now);
+      synth.master.gain.setTargetAtTime(0, now, 0.25);
+
+      // Tras silencio, cambiar frecuencias instantaneamente y fade in
+      setTimeout(() => {
+        const t = synth.ctx.currentTime;
+        synth.carrier.frequency.setValueAtTime(hz, t);
+        synth.mod.frequency.setValueAtTime(hz * P.fmRatio, t);
+        synth.modGain.gain.setValueAtTime(hz * P.fmRatio * P.fmIndex, t);
+        synth.sub.frequency.setValueAtTime(hz / 2, t);
+        synth.subPad.frequency.setValueAtTime(hz / 2, t);
+        synth.subSub.frequency.setValueAtTime(hz / 4, t);
+        synth.subSubPad.frequency.setValueAtTime(hz / 4, t);
+        synth.fifth.frequency.setValueAtTime(hz * 1.5, t);
+        synth.pad.frequency.setValueAtTime(hz, t);
+        synth.pad2.frequency.setValueAtTime(hz, t);
+
+        // Choir partials
+        if (synth.choir) {
+          synth.choir.forEach(function(osc, i) {
+            osc.frequency.setValueAtTime(hz * synth.choirRatios[i], t);
+          });
+        }
+
+        // Fade in lento
+        synth.master.gain.setTargetAtTime(P.masterVol * (1 - P.breathAMDepth), t + 0.05, 0.8);
+        freqChanging = false;
+      }, 900);
+    }
+
+    // --- Actualizar params de sintesis ---
+    function updateSynthParams() {
+      if (!synth.ctx) return;
+      const hz = getFreq();
+      smooth(synth.mod.frequency, hz * P.fmRatio, 0.2);
+      smooth(synth.modGain.gain, hz * P.fmRatio * P.fmIndex, 0.2);
+      smooth(synth.subGain.gain, P.subVol, 0.2);
+      synth.sub.detune.setTargetAtTime(P.subDetune, synth.ctx.currentTime, 0.1);
+      synth.subPad.detune.setTargetAtTime(-P.subDetune, synth.ctx.currentTime, 0.1);
+      smooth(synth.subSubGain.gain, P.subSubVol, 0.2);
+      synth.subSub.detune.setTargetAtTime(P.subSubDetune, synth.ctx.currentTime, 0.1);
+      synth.subSubPad.detune.setTargetAtTime(-P.subSubDetune, synth.ctx.currentTime, 0.1);
+      smooth(synth.fifthGain.gain, P.fifthVol, 0.2);
+      smooth(synth.padGain.gain, P.padVol, 0.2);
+      smooth(synth.pad2Gain.gain, P.pad2Vol, 0.2);
+      synth.pad.detune.setTargetAtTime(P.padDetune, synth.ctx.currentTime, 0.1);
+      synth.pad2.detune.setTargetAtTime(-P.padDetune, synth.ctx.currentTime, 0.1);
+      smooth(synth.dryGain.gain, 1 - P.reverbMix, 0.2);
+      smooth(synth.wetGain.gain, P.reverbMix, 0.2);
+      smooth(synth.breathAM.gain, P.breathAMDepth, 0.2);
+      smooth(synth.master.gain, P.masterVol * (1 - P.breathAMDepth), 0.3);
+      // Drift basado en ruido — valores fijos, no dependen de P.drift
+      if (synth.noiseGain) smooth(synth.noiseGain.gain, P.noiseVol, 0.3);
+      if (synth.choirMaster) smooth(synth.choirMaster.gain, P.choirVol, 0.3);
+      // Choir odd/even balance — controla armonicos impares (3f,5f,7f)
+      if (synth.choirGains) {
+        synth.choirGains.forEach(function(g, i) {
+          var scale = synth.choirIsOdd[i] ? P.choirOdd : 1.0;
+          smooth(g.gain, synth.choirBaseVols[i] * scale, 0.5);
+          if (synth.choirAMScales[i]) {
+            smooth(synth.choirAMScales[i].gain, synth.choirBaseVols[i] * synth.choirAMDepths[i] * scale, 0.5);
+          }
+        });
+      }
+      // Textural noise layer
+      if (synth.texGain) {
+        smooth(synth.texGain.gain, P.texVol, 0.3);
+        if (synth.texAMScale) smooth(synth.texAMScale.gain, P.texVol * 0.5, 0.3);
+      }
+      // Sub AM scales (deben seguir cambios de subVol en presets)
+      if (synth.subAMScale) smooth(synth.subAMScale.gain, P.subVol * 0.30, 0.3);
+      if (synth.ssAMScale) smooth(synth.ssAMScale.gain, P.subSubVol * 0.35, 0.3);
+      if (synth.warmFilter) {
+        smooth(synth.warmFilter.frequency, warmthToHz(P.warmth), 0.5);
+        if (synth.filterDriftScale) smooth(synth.filterDriftScale.gain, warmthToHz(P.warmth) * 0.15, 0.5);
+      }
+      if (synth.melFilter) {
+        smooth(synth.melFilter.frequency, warmthToHz(P.warmth) * 2, 0.5);
+      }
+    }
+
+    // --- Actualizar synth desde datos del sensor ---
+    function updateFromSensor() {
+      if (!synth.ctx || !sensorActive) return;
+
+      // Respiracion → LFO rate
+      if (sensor.br > 0) {
+        smooth(synth.breathLFO.frequency, sensor.br / 60, 0.5);
+      }
+
+      // Heart rate → FM index
+      if (P.hrToFM && sensor.hr > 0) {
+        const hrNorm = Math.max(0, Math.min(1, (sensor.hr - 50) / 50));
+        const fmIdx = P.hrFMMin + hrNorm * (P.hrFMMax - P.hrFMMin);
+        const hz = getFreq();
+        smooth(synth.modGain.gain, hz * P.fmRatio * fmIdx, 0.3);
+      }
+
+      // Lux → timbre (oscuro=mas sub+pad denso+filtro calido, claro=mas fifth+abierto)
+      if (P.luxToTimbre && sensor.lux >= 0) {
+        const luxNorm = Math.min(sensor.lux / 500, 1);
+        smooth(synth.subGain.gain, P.subVol * (1.2 - luxNorm * 0.4), 1.0);
+        smooth(synth.fifthGain.gain, P.fifthVol * (0.6 + luxNorm * 0.8), 1.0);
+        smooth(synth.padGain.gain, P.padVol * (1.1 - luxNorm * 0.2), 1.0);
+        smooth(synth.pad2Gain.gain, P.pad2Vol * (1.1 - luxNorm * 0.2), 1.0);
+        // Cuarto oscuro = filtro mas calido, luz = ligeramente mas abierto
+        if (synth.warmFilter) {
+          const filterHz = warmthToHz(P.warmth) * (1 + luxNorm * 0.4);
+          smooth(synth.warmFilter.frequency, filterHz, 1.0);
+        }
+      }
+
+      // Distancia → reverb mix
+      if (P.distToReverb && sensor.dist > 0) {
+        const distNorm = Math.min(sensor.dist / 150, 1);
+        const revMix = P.reverbMix * (0.5 + distNorm * 0.8);
+        smooth(synth.wetGain.gain, Math.min(revMix, 0.85), 0.4);
+        smooth(synth.dryGain.gain, 1 - Math.min(revMix, 0.85), 0.4);
+      }
+    }
+
+    // --- Melodia: notas pentatonicas con timbre campana ↔ marimba ---
+    // Ratios pentatonicos base (just intonation), peso en raiz y quinta
+    const MEL_BASE = [1, 1, 5/4, 3/2, 3/2, 2, 15/8];
+
+    function getMelRatios() {
+      // Expandir segun melOctRange
+      const ratios = [];
+      const maxOct = P.melOctRange || 2;
+      for (const r of MEL_BASE) {
+        if (r <= maxOct) ratios.push(r);
+      }
+      // Añadir octavas superiores si el rango lo permite
+      if (maxOct >= 2) ratios.push(2, 5/2, 3);
+      if (maxOct >= 3) ratios.push(4, 3.5);
+      return ratios;
+    }
+
+    // Crear una nota individual con delay opcional
+    function playSingleNote(noteHz, vol, delay) {
+      const ctx = synth.ctx;
+      if (!ctx) return;
+      const now = ctx.currentTime + (delay || 0);
+      const warm = P.melWarm;
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = noteHz;
+
+      const bellAmount = (1 - warm) * P.melBell;
+      const warmAmount = warm * P.melBell;
+
+      const bellMod = ctx.createOscillator();
+      bellMod.frequency.value = noteHz * 2.414;
+      const bellGain = ctx.createGain();
+      bellGain.gain.setValueAtTime(noteHz * bellAmount, now);
+      bellGain.gain.exponentialRampToValueAtTime(0.01, now + 1.2);
+      bellMod.connect(bellGain);
+      bellGain.connect(osc.frequency);
+
+      const bell2 = ctx.createOscillator();
+      bell2.frequency.value = noteHz * 5.934;
+      const bell2G = ctx.createGain();
+      bell2G.gain.setValueAtTime(noteHz * bellAmount * 0.3, now);
+      bell2G.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+      bell2.connect(bell2G);
+      bell2G.connect(osc.frequency);
+
+      const warmMod = ctx.createOscillator();
+      warmMod.type = 'sine';
+      warmMod.frequency.value = noteHz * 2.0;
+      const warmGain = ctx.createGain();
+      warmGain.gain.setValueAtTime(noteHz * warmAmount * 0.8, now);
+      warmGain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+      warmMod.connect(warmGain);
+      warmGain.connect(osc.frequency);
+
+      const warmSub = ctx.createOscillator();
+      warmSub.type = 'sine';
+      warmSub.frequency.value = noteHz / 2;
+      const warmSubG = ctx.createGain();
+      warmSubG.gain.setValueAtTime(vol * warm * 0.6, now);
+      warmSubG.gain.setTargetAtTime(0, now + 0.3, P.melDecay / 3);
+      warmSub.connect(warmSubG);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0, now);
+      const attackTime = 0.03 + warm * 0.12;
+      env.gain.linearRampToValueAtTime(vol, now + attackTime);
+      env.gain.setTargetAtTime(0, now + attackTime + 0.5, P.melDecay / 2.5);
+
+      osc.connect(env);
+      const melDry = ctx.createGain();
+      melDry.gain.value = 0.7;
+      const melWet = ctx.createGain();
+      melWet.gain.value = 0.35;
+      env.connect(melDry);
+      env.connect(melWet);
+      warmSubG.connect(melDry);
+      warmSubG.connect(melWet);
+      melDry.connect(synth.melBus);
+      melWet.connect(synth.melReverb);
+      synth.melReverb.connect(synth.melBus);
+
+      const startAt = Math.max(now, ctx.currentTime);
+      bellMod.start(startAt);
+      bell2.start(startAt);
+      warmMod.start(startAt);
+      warmSub.start(startAt);
+      osc.start(startAt);
+      const stopTime = now + P.melDecay + 2;
+      osc.stop(stopTime);
+      bellMod.stop(stopTime);
+      bell2.stop(stopTime);
+      warmMod.stop(stopTime);
+      warmSub.stop(stopTime);
+    }
+
+    // Polifonia: a veces 1 nota, a veces 2-3 superpuestas
+    function playMelodyNote() {
+      const ctx = synth.ctx;
+      if (!ctx || !P.melActive) {
+        synth.melTimer = setTimeout(playMelodyNote, 2000);
+        return;
+      }
+
+      const hz = getFreq();
+      const ratios = getMelRatios();
+      const pick = () => ratios[Math.floor(Math.random() * ratios.length)];
+
+      // Nota principal
+      const r1 = pick();
+      playSingleNote(hz * r1, P.melVol, 0);
+
+      // 40%: segunda nota fantasma (apenas audible, como un eco lejano)
+      if (Math.random() < 0.4) {
+        let r2 = pick();
+        let tries = 0;
+        while (r2 === r1 && tries++ < 5) r2 = pick();
+        playSingleNote(hz * r2, P.melVol * 0.35, 0.3 + Math.random() * 0.8);
+      }
+
+      // 15%: tercera nota casi inaudible
+      if (Math.random() < 0.15) {
+        playSingleNote(hz * pick(), P.melVol * 0.2, 0.5 + Math.random() * 1.0);
+      }
+
+      const next = P.melInterval * (0.6 + Math.random() * 0.8);
+      synth.melTimer = setTimeout(playMelodyNote, next * 1000);
+    }
+
+    // Exponer para visualizacion
+    window.synth = synth;
+    window.sensor = sensor;
+    window.P = P;
+    window.getColor = getColor;
+
+    // --- MQTT ---
+    const mqttId = "medmind_" + Math.random().toString(16).substr(2, 8);
+    const mqttClient = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
+      clientId: mqttId, clean: true
+    });
+    mqttClient.on("connect", () => {
+      mqttClient.subscribe("JESIDI-MEDMIND-60GHZ");
+      console.log("MQTT conectado");
+    });
+
+    mqttClient.on("message", (_t, payload) => {
+      try {
+        const j = JSON.parse(payload.toString());
+        sensor.hr = j.hr || 0;
+        sensor.br = j.br || 0;
+        sensor.dist = j.dist || 0;
+        sensor.lux = j.lux || 0;
+        sensor.human = j.human === 1;
+        sensor.bp = j.bp || 0;
+        sensor.hp = j.hp || 0;
+        sensor.tp = j.tp || 0;
+        sensorActive = true;
+        // Sensor real detectado: desactivar demo
+        if (demoMode) { demoMode = false; stopDemo(); }
+
+        // Actualizar DOM
+        domHR.textContent = sensor.hr.toFixed(0) + ' bpm';
+        domBR.textContent = sensor.br.toFixed(1) + ' /m';
+        domLux.textContent = sensor.lux.toFixed(0) + ' lx';
+        domDist.textContent = sensor.dist.toFixed(0) + ' cm';
+        domHuman.style.opacity = sensor.human ? '1' : '0.3';
+        domHuman.style.color = sensor.human ? '#80ff90' : '';
+
+        updateFromSensor();
+      } catch (e) { console.error("MQTT parse:", e); }
+    });
+
+    // --- INICIO ---
+    document.getElementById('overlay').addEventListener('click', function () {
+      if (systemStarted) return;
+      this.style.display = 'none';
+      document.documentElement.requestFullscreen().catch(() => {});
+      initSynth();
+      systemStarted = true;
+      // Arrancar demo si no hay sensor real
+      if (demoMode) startDemo();
+    });
+
+    // --- Mute ---
+    let muted = false;
+    document.getElementById('mute-btn').addEventListener('click', function () {
+      if (!synth.ctx) return;
+      muted = !muted;
+      if (muted) {
+        synth.limiter.gain && synth.limiter.gain.setValueAtTime(0, synth.ctx.currentTime);
+        synth.ctx.suspend();
+        this.textContent = '✕';
+        this.classList.add('active');
+      } else {
+        synth.ctx.resume();
+        this.textContent = '♬';
+        this.classList.remove('active');
+      }
+    });
+
+    // --- Presets ---
+    function applyPreset(name) {
+      const pr = PRESETS[name];
+      if (!pr) return;
+      Object.assign(P, pr);
+      if (synth.ctx) {
+        setFreq(getFreq());
+        updateSynthParams();
+      }
+      document.querySelectorAll('.set-btn[data-set]').forEach(b => {
+        b.classList.toggle('active', b.dataset.set === name);
+      });
+      if (window.refreshGUI) window.refreshGUI();
+    }
+
+    document.querySelectorAll('.set-btn[data-set]').forEach(btn => {
+      if (btn.dataset.set) {
+        btn.addEventListener('click', () => applyPreset(btn.dataset.set));
+      }
+    });
+  </script>
+
+  <script>
+    // =============================================
+    // P5.JS VISUALIZACION MANDALA
+    // =============================================
+    const vizSketch = (p) => {
+
+      p.setup = () => {
+        const c = p.createCanvas(p.windowWidth, p.windowHeight);
+        c.id('p5-canvas');
+        p.frameRate(30);
+        p.noFill();
+      };
+
+      p.draw = () => {
+        p.clear();
+
+        const s = window.synth || {};
+        const sd = window.sensor || {};
+        const params = window.P || {};
+        const col = window.getColor ? window.getColor() : [160, 90, 255];
+
+        // FFT del synth
+        let fft = null;
+        if (s.analyser && s.fftData) {
+          s.analyser.getByteFrequencyData(s.fftData);
+          fft = s.fftData;
+        }
+
+        const cx = p.width / 2;
+        const cy = p.height / 2;
+        const vMin = Math.min(p.width, p.height);
+        const t = p.millis() / 1000;
+
+        // Breathing
+        const br = (sd.br > 0 && sensorActive) ? sd.br : 15;
+        const breathSec = 60 / br;
+        const breathPhase = (t / breathSec) % 1;
+        const breathWave = (Math.sin(breathPhase * p.TWO_PI - p.HALF_PI) + 1) / 2;
+
+        // Heart pulse
+        const hr = (sd.hr > 0 && sensorActive) ? sd.hr : 70;
+        const heartSec = 60 / hr;
+        const heartPhase = (t / heartSec) % 1;
+        const heartPulse = Math.pow(Math.max(0, Math.sin(heartPhase * p.TWO_PI)), 6);
+
+        // --- Centro: glow pulsante con heart ---
+        const glowR = vMin * 0.06 * (1 + heartPulse * 0.4);
+        const ctx2d = p.drawingContext;
+        for (let i = 6; i > 0; i--) {
+          const a = (0.08 * (1 - i / 6)) * (0.4 + heartPulse * 0.6) * params.vizGlow;
+          ctx2d.beginPath();
+          ctx2d.arc(cx, cy, glowR * (1 + i * 0.7), 0, Math.PI * 2);
+          ctx2d.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${a})`;
+          ctx2d.fill();
+        }
+        // Punto central solido
+        ctx2d.beginPath();
+        ctx2d.arc(cx, cy, 3 + heartPulse * 4, 0, Math.PI * 2);
+        ctx2d.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.9)`;
+        ctx2d.fill();
+
+        // --- Anillos mandala concentricos ---
+        const rings = params.vizRings || 12;
+        const spacing = (params.vizSpacing || 12) * vMin / 500;
+        const speed = params.vizSpeed || 0.4;
+        const fftAmp = params.vizFFTAmp || 0.5;
+        const pts = 128;
+
+        for (let r = 0; r < rings; r++) {
+          const baseR = vMin * 0.04 + r * spacing;
+          const breathR = baseR * (1 + breathWave * 0.06);
+          const alphaBase = Math.max(5, 50 - r * 3);
+          const rot = t * speed * 0.3 * (r % 2 === 0 ? 1 : -1) + r * 0.15;
+
+          // Color con degradado hacia afuera
+          const fade = 1 - r / rings * 0.5;
+          const cr = Math.round(col[0] * fade);
+          const cg = Math.round(col[1] * fade);
+          const cb = Math.round(col[2] * fade);
+
+          ctx2d.beginPath();
+          ctx2d.strokeStyle = `rgba(${cr},${cg},${cb},${alphaBase / 255})`;
+          ctx2d.lineWidth = Math.max(0.5, 1.8 - r * 0.08);
+
+          for (let i = 0; i <= pts; i++) {
+            const angle = (i / pts) * Math.PI * 2 + rot;
+            let rad = breathR;
+
+            // FFT deformacion
+            if (fft) {
+              const fftIdx = Math.floor((i / pts) * fft.length) % fft.length;
+              rad += (fft[fftIdx] / 255) * spacing * fftAmp;
+            }
+
+            // Noise organico
+            const nx = Math.cos(angle) * 0.5 + t * 0.08;
+            const ny = Math.sin(angle) * 0.5 + r * 0.3;
+            rad += (p.noise(nx, ny) - 0.5) * spacing * 0.3;
+
+            const x = cx + Math.cos(angle) * rad;
+            const y = cy + Math.sin(angle) * rad;
+
+            if (i === 0) ctx2d.moveTo(x, y);
+            else ctx2d.lineTo(x, y);
+          }
+          ctx2d.closePath();
+          ctx2d.stroke();
+        }
+
+        // --- Particulas flotantes sutiles ---
+        const particleCount = 40;
+        for (let i = 0; i < particleCount; i++) {
+          const seed = i * 7.77;
+          const px = cx + (p.noise(seed, t * 0.05) - 0.5) * vMin * 0.9;
+          const py = cy + (p.noise(seed + 50, t * 0.05) - 0.5) * vMin * 0.9;
+          const pSize = p.noise(seed + 100, t * 0.1) * 2.5;
+          const pa = p.noise(seed + 200, t * 0.08) * 0.15 * params.vizGlow;
+
+          ctx2d.beginPath();
+          ctx2d.arc(px, py, pSize, 0, Math.PI * 2);
+          ctx2d.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${pa})`;
+          ctx2d.fill();
+        }
+
+        // --- Lineas sagradas (cruz + diagonal sutil) ---
+        const lineAlpha = 0.03 * params.vizGlow;
+        ctx2d.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${lineAlpha})`;
+        ctx2d.lineWidth = 0.5;
+        const lineR = vMin * 0.45;
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + t * 0.02;
+          ctx2d.beginPath();
+          ctx2d.moveTo(cx, cy);
+          ctx2d.lineTo(cx + Math.cos(a) * lineR, cy + Math.sin(a) * lineR);
+          ctx2d.stroke();
+        }
+      };
+
+      p.windowResized = () => p.resizeCanvas(p.windowWidth, p.windowHeight);
+    };
+
+    new p5(vizSketch);
+  </script>
+
+  <script>
+    // =============================================
+    // LIL-GUI CONTROLES
+    // =============================================
+    const gui = new lil.GUI();
+    gui.domElement.style.display = 'none';
+    let guiVisible = false;
+
+    document.getElementById('gui-toggle-btn').addEventListener('click', () => {
+      guiVisible = !guiVisible;
+      gui.domElement.style.display = guiVisible ? '' : 'none';
+    });
+
+    // --- Sintesis ---
+    const fSynth = gui.addFolder('Drone');
+    fSynth.add(P, 'freqKey', FREQ_OPTIONS).name('Frecuencia').title('Frecuencia solfeggio base. Las altas (852,963) se bajan a sub-octavas automaticamente').onChange(() => {
+      if (synth.ctx) { setFreq(getFreq()); updateSynthParams(); }
+    });
+    fSynth.add(P, 'fmRatio', 0.5, 8, 0.5).name('FM Ratio').title('Ratio del modulador FM. Cambia la relacion armonica. Usar con FM Color muy bajo').onChange(updateSynthParams);
+    fSynth.add(P, 'fmIndex', 0, 1, 0.01).name('FM Color').title('Intensidad FM. 0=puro, >0.1=metalico. Para meditacion mantener cerca de 0').onChange(updateSynthParams);
+    fSynth.add(P, 'subVol', 0, 1, 0.01).name('Sub -1oct').title('Grave una octava abajo. El cimiento del sonido. Da peso y profundidad').onChange(updateSynthParams);
+    fSynth.add(P, 'subSubVol', 0, 1, 0.01).name('Deep -2oct').title('Infrasonido dos octavas abajo. Se siente mas que se oye. Vibracion corporal').onChange(updateSynthParams);
+    fSynth.add(P, 'fifthVol', 0, 1, 0.01).name('Fifth +5ta').title('Quinta justa (x1.5). Anade amplitud y apertura. Muy sutil = mejor').onChange(updateSynthParams);
+    fSynth.add(P, 'padVol', 0, 1, 0.01).name('Pad +').title('Pad detuned positivo. Junto con Pad- crea beating lento = corazon del drone').onChange(updateSynthParams);
+    fSynth.add(P, 'pad2Vol', 0, 1, 0.01).name('Pad -').title('Pad detuned negativo. El par con Pad+ genera interferencia organica').onChange(updateSynthParams);
+    fSynth.add(P, 'padDetune', 1, 12, 0.5).name('Pad Detune ct').title('Separacion en cents entre pads. Mas = beating mas rapido. 1-3ct = muy lento y profundo').onChange(updateSynthParams);
+    fSynth.add(P, 'subDetune', 0.5, 4, 0.1).name('Sub Beat ct').title('Detuning del par de sub-bajos. Crea olas lentas en los graves (~12-25 segundos)').onChange(updateSynthParams);
+    fSynth.add(P, 'subSubDetune', 0.3, 3, 0.1).name('Deep Beat ct').title('Detuning del par infrasonico. Crea mareas muy lentas (~30-60 segundos)').onChange(updateSynthParams);
+    fSynth.add(P, 'reverbMix', 0, 0.85, 0.01).name('Reverb Mix').title('Cantidad de reverb oscuro (9s). 0=seco, 0.85=casi todo reverb. Crea el espacio').onChange(updateSynthParams);
+    fSynth.add(P, 'masterVol', 0, 1, 0.01).name('Master Vol').title('Volumen general del drone. No afecta la melodia').onChange(updateSynthParams);
+    fSynth.add(P, 'warmth', 0, 1, 0.01).name('Warmth').title('Filtro calido. 0=brillante (5kHz), 0.5=abierto (1.1kHz), 0.76=Med.Mind (500Hz), 1=oscuro (250Hz)').onChange(updateSynthParams);
+    fSynth.add(P, 'drift', 0, 8, 0.5).name('Drift Hz').title('Desactivado. El drift viene de ruido aleatorio interno (no ciclico)').onChange(updateSynthParams);
+    fSynth.add(P, 'noiseVol', 0, 0.2, 0.01).name('Air/Breath').title('Ruido grave filtrado (<250Hz). Aliento organico que rompe la perfeccion digital').onChange(updateSynthParams);
+    fSynth.add(P, 'choirVol', 0, 0.8, 0.01).name('Choir').title('Coro de armonicos independientes (2f-8f). Las "voces" que dan vida. Cada una respira sola').onChange(updateSynthParams);
+    fSynth.add(P, 'choirOdd', 0, 1, 0.01).name('Choir Odd').title('Armonicos impares (3f,5f,7f). 0=solo pares (cuenco puro), 1=todos (espectro completo)').onChange(updateSynthParams);
+    fSynth.add(P, 'texVol', 0, 0.3, 0.01).name('Texture').title('Ruido textural (~900Hz, bypassa warmth). Anade densidad atmosferica sin frecuencias puras').onChange(updateSynthParams);
+
+    // --- Biometrico ---
+    const fBio = gui.addFolder('Biometrico');
+    fBio.add({ demo: demoMode }, 'demo').name('Demo (sin sensor)').title('Simula datos biometricos para probar sin hardware').onChange(v => {
+      demoMode = v;
+      if (v && systemStarted) startDemo();
+      else stopDemo();
+    });
+    fBio.add(P, 'breathAMDepth', 0, 0.5, 0.01).name('Breath AM').title('Modulacion de amplitud con la respiracion. 0=sin efecto, 0.5=el sonido respira contigo').onChange(updateSynthParams);
+    fBio.add(P, 'hrToFM').name('HR -> FM').title('El ritmo cardiaco modula el color FM. Relajado=puro, agitado=mas armonicos');
+    fBio.add(P, 'hrFMMin', 0, 0.5, 0.01).name('HR FM Min').title('FM minima cuando el pulso es bajo (~50bpm)');
+    fBio.add(P, 'hrFMMax', 0.05, 1.0, 0.05).name('HR FM Max').title('FM maxima cuando el pulso es alto (~100bpm)');
+    fBio.add(P, 'luxToTimbre').name('Lux -> Timbre').title('La luz ambiente cambia el timbre. Oscuro=mas calido y denso, claro=mas abierto');
+    fBio.add(P, 'distToReverb').name('Dist -> Reverb').title('La distancia al sensor modula el reverb. Lejos=mas reverb, cerca=mas directo');
+
+    // --- Melodia ---
+    const fMel = gui.addFolder('Melodia');
+    fMel.add(P, 'melActive').name('Activa').title('Activa/desactiva las notas melodicas que flotan sobre el drone').onChange(v => {
+      if (v && synth.ctx) {
+        clearTimeout(synth.melTimer);
+        synth.melTimer = setTimeout(playMelodyNote, 500);
+      }
+    });
+    fMel.add(P, 'melVol', 0, 0.5, 0.01).name('Volumen').title('Volumen de las notas melodicas. Sutil (0.05-0.1) = mejor para meditacion');
+    fMel.add(P, 'melInterval', 2, 15, 0.5).name('Intervalo s').title('Segundos entre notas. 6-8=fluido, 12-20=contemplativo, con variacion aleatoria');
+    fMel.add(P, 'melDecay', 1, 12, 0.5).name('Decay s').title('Duracion de cada nota. Largo (6-10s) = notas que se disuelven en el espacio');
+    fMel.add(P, 'melBell', 0, 0.8, 0.01).name('Campana').title('Ataque percusivo tipo campana/cuenco. 0=suave, 0.3=campanita, 0.8=gong');
+    fMel.add(P, 'melWarm', 0, 1, 0.01).name('Madera/Cristal').title('Caracter del timbre. 0=campana cristalina, 0.5=equilibrado, 1=marimba calida');
+    fMel.add(P, 'melOctRange', 1, 3, 0.5).name('Rango Oct').title('Rango de octavas para las notas. 1=solo fundamental, 2=una octava arriba, 3=amplio');
+
+    // --- Visual ---
+    const fViz = gui.addFolder('Visual');
+    fViz.add(P, 'vizRings', 3, 30, 1).name('Anillos').title('Numero de anillos concentricos del mandala');
+    fViz.add(P, 'vizSpacing', 4, 30, 1).name('Espaciado').title('Distancia entre anillos');
+    fViz.add(P, 'vizGlow', 0, 1, 0.01).name('Glow').title('Intensidad del brillo central y particulas');
+    fViz.add(P, 'vizSpeed', 0, 2, 0.05).name('Velocidad').title('Velocidad de rotacion de los anillos');
+    fViz.add(P, 'vizFFTAmp', 0, 2, 0.05).name('FFT Amplitud').title('Cuanto deforma el sonido la forma de los anillos');
+
+    // --- Guardar/Cargar ---
+    const LS_KEY = 'medmind_params';
+    const fSave = gui.addFolder('Guardar');
+    fSave.add({ guardar: () => {
+      localStorage.setItem(LS_KEY, JSON.stringify(P));
+      console.log('Params guardados');
+    }}, 'guardar').name('Guardar Params');
+    fSave.add({ cargar: () => {
+      const saved = localStorage.getItem(LS_KEY);
+      if (saved) {
+        Object.assign(P, JSON.parse(saved));
+        if (synth.ctx) { setFreq(getFreq()); updateSynthParams(); }
+        refreshGUI();
+        console.log('Params cargados');
+      }
+    }}, 'cargar').name('Cargar Params');
+    fSave.add({ reset: () => {
+      applyPreset('terra');
+    }}, 'reset').name('Reset (TERRA)');
+
+    function refreshGUI() {
+      gui.controllersRecursive().forEach(c => c.updateDisplay());
+    }
+    window.refreshGUI = refreshGUI;
+
+    // Cargar params guardados al inicio
+    try {
+      const saved = localStorage.getItem(LS_KEY);
+      if (saved) Object.assign(P, JSON.parse(saved));
+    } catch (e) {}
+
+    // Cerrar folders por defecto
+    fBio.close();
+    fMel.close();
+    fViz.close();
+    fSave.close();
+  </script>
+</body>
+
+</html>
