@@ -28,10 +28,20 @@
       cursor: pointer;
     }
 
-    #overlay .om { font-size: 80px; color: rgba(200,180,255,0.4); }
+    #overlay .om { font-size: 60px; color: rgba(200,180,255,0.3); margin-bottom: 24px; }
     #overlay h1 {
       font-size: 14px; letter-spacing: 4px; text-transform: uppercase;
-      color: rgba(200,180,255,0.6); margin-top: 16px;
+      color: rgba(200,180,255,0.6); margin-top: 24px;
+    }
+    #overlay .desc {
+      max-width: 480px; padding: 0 24px; text-align: center;
+      font-size: 13px; line-height: 1.8; color: rgba(200,180,255,0.45);
+      letter-spacing: 0.5px;
+    }
+    #overlay .desc em { color: rgba(200,180,255,0.65); font-style: normal; }
+    #overlay .sep {
+      width: 40px; height: 1px; background: rgba(200,180,255,0.15);
+      margin: 20px auto;
     }
 
     #top-bar {
@@ -82,6 +92,56 @@
       right: 0 !important; margin: 0 !important;
       width: 240px !important;
     }
+
+    #overlay .doc-link {
+      margin-top: 12px; font-size: 11px; letter-spacing: 1px;
+      color: rgba(200,180,255,0.3); cursor: pointer;
+      border-bottom: 1px solid rgba(200,180,255,0.15);
+      transition: color 0.3s;
+    }
+    #overlay .doc-link:hover { color: rgba(200,180,255,0.6); }
+
+    #doc-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.95); z-index: 20000;
+      display: none; overflow-y: auto;
+      font-family: monospace; color: rgba(200,180,255,0.7);
+    }
+    #doc-overlay.visible { display: flex; justify-content: center; }
+    #doc-content {
+      max-width: 640px; padding: 40px 24px 80px; line-height: 1.7;
+    }
+    #doc-content h2 {
+      font-size: 13px; letter-spacing: 3px; text-transform: uppercase;
+      color: rgba(200,180,255,0.5); margin: 36px 0 12px; border: none;
+    }
+    #doc-content h2:first-child { margin-top: 0; }
+    #doc-content p { font-size: 12px; margin: 8px 0; color: rgba(200,180,255,0.55); }
+    #doc-content .diagram {
+      background: rgba(200,180,255,0.04); border: 1px solid rgba(200,180,255,0.1);
+      border-radius: 6px; padding: 16px; margin: 16px 0;
+      font-size: 11px; line-height: 1.6; white-space: pre; overflow-x: auto;
+      color: rgba(200,180,255,0.6);
+    }
+    #doc-content .diagram em { color: rgba(200,180,255,0.9); font-style: normal; }
+    #doc-content .param-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px;
+      margin: 12px 0; font-size: 11px;
+    }
+    #doc-content .param-grid span { color: rgba(200,180,255,0.4); }
+    #doc-content .param-grid em { color: rgba(200,180,255,0.75); font-style: normal; }
+    #doc-content .journey-list {
+      display: grid; grid-template-columns: auto 1fr; gap: 2px 12px;
+      margin: 12px 0; font-size: 11px;
+    }
+    #doc-content .journey-list .num { color: rgba(200,180,255,0.3); text-align: right; }
+    #doc-content .journey-list .name { color: rgba(200,180,255,0.6); }
+    #doc-close {
+      position: fixed; top: 16px; right: 20px; z-index: 20001;
+      font-size: 24px; color: rgba(200,180,255,0.4); cursor: pointer;
+      display: none;
+    }
+    #doc-close:hover { color: rgba(200,180,255,0.8); }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.7/lib/p5.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19/dist/lil-gui.umd.min.js"></script>
@@ -97,7 +157,127 @@
 
   <div id="overlay">
     <div class="om">&#2384;</div>
+    <div class="desc">
+      Este es un <em>instrumento generativo</em> que compone
+      música meditativa en tiempo real.
+      <div class="sep"></div>
+      Dos drones continuos crean un fondo vivo
+      que nunca se detiene. Sobre ellos, dos melodías independientes
+      conversan en escalas puras, nacen claras y se desvanecen
+      hasta fundirse con el drone.
+      <div class="sep"></div>
+      Un director invisible trae y lleva los sonidos como olas.
+      Cada ciclo puede cambiar de frecuencia.
+      Nada se repite exactamente. Nada termina.
+      <div class="sep"></div>
+      Los organismos visuales respiran con la música.
+      Un sensor de ondas milimétricas (60 GHz) detecta
+      tu respiración y ritmo cardíaco sin contacto físico,
+      a través de la ropa, de forma completamente pasiva
+      e inofensiva — como el wifi, pero solo escucha.
+      Un sensor de luz completa la lectura del entorno.
+      Tu cuerpo participa en la composición sin que
+      tengas que hacer nada. No es un dispositivo médico
+      y sus lecturas son aproximadas — aquí solo
+      sirven para dar vida a la música.
+      <div class="sep"></div>
+      Cada escucha es única.
+      Déjate llevar.
+    </div>
     <h1>click para iniciar</h1>
+    <div class="doc-link" onclick="event.stopPropagation(); document.getElementById('doc-overlay').classList.add('visible'); document.getElementById('doc-close').style.display='block';">arquitectura del instrumento</div>
+  </div>
+
+  <div id="doc-close" onclick="document.getElementById('doc-overlay').classList.remove('visible'); this.style.display='none';">&times;</div>
+  <div id="doc-overlay" onclick="this.classList.remove('visible'); document.getElementById('doc-close').style.display='none';">
+    <div id="doc-content" onclick="event.stopPropagation();">
+
+      <h2>Cadena de señal</h2>
+      <div class="diagram" style="font-family:'Courier New',Courier,monospace; font-size:10px; letter-spacing:0; tab-size:4;"><em>DRONE 1 — Continuo</em>
+ carrier (triangle)
+ + sub (hz/2)        |
+ + fifth (hz*1.5)    +--&gt; legacyGain --+--&gt; dry ---+
+ + pads              |                 +--&gt; wet ---+
+                                                   |
+<em>DRONE 2 — Marea</em>                          reverb 9s
+ root + fifth + sub                                |
+ + LFOs drift        |                             |
+ + AM breathing -----+--&gt; d2master ----+--&gt; dry ---+
+                                       +--&gt; wet ---+
+                                                   |
+<em>MODOS Rin/Dobachi</em>                                 |
+ 14 parciales seno                                 |
+ + AM lenta                                        v
+ --&gt; directorGain                           +------------+
+ --&gt; panner                                 |   MASTER   |
+ --&gt; warmFilter -------&gt; modalMaster ------&gt;|   limiter  |
+                                            |   --&gt; out  |
+<em>MELODIA 1 + 2</em>                              +------------+
+ osc seno + bell FM                                ^
+ --&gt; envelope ADSR                                 |
+ +--&gt; dry (0.45) --------&gt; melBus                  |
+ +--&gt; wet (0.45) --&gt; delay 550ms                   |
+      LP 1600Hz feedback                           |
+      (cada eco mas oscuro)                        |
+      --&gt; melBus --&gt; shimmer ----------------------+
+                                                   |
+<em>ATMOSFERA</em>                                         |
+ brown noise (1/f2)                                |
+ --&gt; LP 180Hz --&gt; texGain ------------------------+</div>
+
+      <h2>Parámetros principales</h2>
+      <div class="param-grid">
+        <span><em>Frecuencia</em></span> <span>Nota base del instrumento (Solfeggio)</span>
+        <span><em>Volumen</em></span> <span>Volumen general del drone</span>
+        <span><em>Calidez</em></span> <span>Filtro LP — más alto = más brillante</span>
+        <span><em>Espacio</em></span> <span>Mezcla dry/reverb — más = más lejano</span>
+        <span><em>Profundidad</em></span> <span>Sub-octava — gravedad del drone</span>
+        <span><em>Apertura</em></span> <span>Quinta justa — amplitud armónica</span>
+        <span><em>Cuenco</em></span> <span>Volumen de los 14 modos Rin/Dobachi</span>
+        <span><em>Cosmos</em></span> <span>Textura de ruido marrón — fondo cósmico</span>
+        <span><em>Marea vol</em></span> <span>Segundo drone con drift — grano orgánico</span>
+        <span><em>Marea mov</em></span> <span>Cents de desafinación — beating lento</span>
+      </div>
+
+      <h2>Melodías</h2>
+      <p>Dos voces independientes con su propio estilo de frases, escala, octava y timbre. La melodía 2 siempre es más sutil y espera a que la primera termine antes de hablar.</p>
+      <div class="param-grid">
+        <span><em>Estilo/Frases</em></span> <span>Contemplativo, Narrativo, Campana, Ondulante, Espacial</span>
+        <span><em>Escala (mel2)</em></span> <span>Pentatónica, Pura, Luminosa, Profunda, Quintas</span>
+        <span><em>Intervalo</em></span> <span>Segundos entre frases — más = más espacio</span>
+        <span><em>Cola</em></span> <span>Duración del decay — más = más etérea</span>
+        <span><em>Madera/Cristal</em></span> <span>Timbre: cálido orgánico vs brillante puro</span>
+        <span><em>Shimmer</em></span> <span>Chorus sutil — añade movimiento a las notas</span>
+      </div>
+
+      <h2>El Director — 16 etapas</h2>
+      <p>Un compositor invisible recorre 16 etapas en ciclo (~6-7 min). Cada etapa activa diferentes grupos de parciales del cuenco a distintos volúmenes, creando un arco meditativo.</p>
+      <div class="journey-list">
+        <span class="num">1</span> <span class="name">despertar — un susurro del fundamental, estás aquí</span>
+        <span class="num">2</span> <span class="name">aliento — el cuerpo respira, primeras notas tímidas</span>
+        <span class="num">3</span> <span class="name">raíces — lo tibetano emerge, gravedad</span>
+        <span class="num">4</span> <span class="name">expansión — el espacio se abre</span>
+        <span class="num">5</span> <span class="name">corazón — el octavo armónico canta, calidez</span>
+        <span class="num">6</span> <span class="name">vuelo — un destello de luz, quinta justa</span>
+        <span class="num">7</span> <span class="name">voz — la melodía habla sola, protagonista</span>
+        <span class="num">8</span> <span class="name">descenso — las capas profundas abrazan</span>
+        <span class="num">9</span> <span class="name">eco — ecos del corazón, reflejo</span>
+        <span class="num">10</span> <span class="name">marea — todo el cuerpo vibra, la marea sube</span>
+        <span class="num">11</span> <span class="name">susurro — solo lo tibetano, un secreto</span>
+        <span class="num">12</span> <span class="name">canto — todos los actores, plenitud</span>
+        <span class="num">13</span> <span class="name">brisa — shimmer alto, quinta justa, aire frío</span>
+        <span class="num">14</span> <span class="name">retorno — vuelves transformado</span>
+        <span class="num">15</span> <span class="name">memoria — un recuerdo, nostalgia</span>
+        <span class="num">16</span> <span class="name">silencio — casi nada, vuelves a la raíz, paz</span>
+      </div>
+
+      <h2>Sensor biométrico</h2>
+      <p>mmWave 60 GHz (Seeed MR60BHA2) — detección sin contacto de ritmo cardíaco y respiración. Sensor de luz BH1750. Los datos modulan parámetros del instrumento en tiempo real. Sin sensor, el sistema genera datos simulados.</p>
+
+      <h2>Visual</h2>
+      <p>Fragment shader GLSL con 32 organismos evolutivos. Cada uno tiene un genoma que muta lentamente entre generaciones. El color viene del instrumento, el brillo responde a la energía del audio, y cada nota melódica produce un pulso de luz.</p>
+
+    </div>
   </div>
 
   <div id="journey-info">
@@ -2339,7 +2519,10 @@ void main(){
     fSynth.add(P, 'subVol', 0.15, 0.55, 0.01).name('Profundidad').onChange(updateSynthParams);
     fSynth.add(P, 'fifthVol', 0.15, 0.6, 0.01).name('Apertura').onChange(updateSynthParams);
     fSynth.add(P, 'modalVol', 0.4, 0.95, 0.01).name('Cuenco').onChange(updateSynthParams);
-    fSynth.add(P, 'texVol', 0, 0.05, 0.001).name('Cosmos').onChange(updateSynthParams);
+    // --- Atmosfera ---
+    const fAtm = gui.addFolder('Atmósfera');
+    fAtm.add(P, 'texVol', 0, 0.15, 0.001).name('Volumen').onChange(updateSynthParams);
+    fAtm.close();
 
     // --- Drone 2 (Marea) ---
     const fD2 = gui.addFolder('Marea');
