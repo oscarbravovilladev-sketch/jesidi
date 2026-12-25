@@ -104,12 +104,12 @@
     #doc-overlay {
       position: fixed; top: 0; left: 0; width: 100%; height: 100%;
       background: rgba(0,0,0,0.95); z-index: 20000;
-      display: none; overflow-y: auto;
+      display: none; overflow-y: scroll; -webkit-overflow-scrolling: touch;
       font-family: monospace; color: rgba(200,180,255,0.7);
     }
-    #doc-overlay.visible { display: flex; justify-content: center; }
+    #doc-overlay.visible { display: block; }
     #doc-content {
-      max-width: 640px; padding: 40px 24px 80px; line-height: 1.7;
+      max-width: 640px; padding: 60px 24px 180px; line-height: 1.7; margin: 0 auto;
     }
     #doc-content h2 {
       font-size: 13px; letter-spacing: 3px; text-transform: uppercase;
@@ -136,12 +136,25 @@
     }
     #doc-content .journey-list .num { color: rgba(200,180,255,0.3); text-align: right; }
     #doc-content .journey-list .name { color: rgba(200,180,255,0.6); }
-    #doc-close {
-      position: fixed; top: 16px; right: 20px; z-index: 20001;
-      font-size: 24px; color: rgba(200,180,255,0.4); cursor: pointer;
-      display: none;
+    .doc-close {
+      position: fixed; left: 50%; transform: translateX(-50%); z-index: 20001;
+      font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
+      color: rgba(200,180,255,0.4); cursor: pointer;
+      display: none; font-family: monospace;
     }
-    #doc-close:hover { color: rgba(200,180,255,0.8); }
+    .doc-close:hover { color: rgba(200,180,255,0.8); }
+    #doc-close-top {
+      top: 0; padding: 24px 30px;
+      background: linear-gradient(rgba(0,0,0,0.95) 30%, transparent);
+      width: 100%; text-align: center;
+      left: 0; transform: none;
+    }
+    #doc-close-bottom {
+      bottom: 0; padding: 24px 30px;
+      background: linear-gradient(transparent, rgba(0,0,0,0.95) 30%);
+      width: 100%; text-align: center;
+      left: 0; transform: none;
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.7/lib/p5.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19/dist/lil-gui.umd.min.js"></script>
@@ -185,11 +198,12 @@
       Déjate llevar.
     </div>
     <h1>click para iniciar</h1>
-    <div class="doc-link" onclick="event.stopPropagation(); document.getElementById('doc-overlay').classList.add('visible'); document.getElementById('doc-close').style.display='block';">arquitectura del instrumento</div>
+    <div class="doc-link" onclick="event.stopPropagation(); document.getElementById('doc-overlay').classList.add('visible'); document.querySelectorAll('.doc-close').forEach(e=>e.style.display='block');">arquitectura del instrumento</div>
   </div>
 
-  <div id="doc-close" onclick="document.getElementById('doc-overlay').classList.remove('visible'); this.style.display='none';">&times;</div>
-  <div id="doc-overlay" onclick="this.classList.remove('visible'); document.getElementById('doc-close').style.display='none';">
+  <div id="doc-close-top" class="doc-close" onclick="document.getElementById('doc-overlay').classList.remove('visible'); document.querySelectorAll('.doc-close').forEach(e=>e.style.display='none');">cerrar</div>
+  <div id="doc-close-bottom" class="doc-close" onclick="document.getElementById('doc-overlay').classList.remove('visible'); document.querySelectorAll('.doc-close').forEach(e=>e.style.display='none');">cerrar</div>
+  <div id="doc-overlay" onclick="this.classList.remove('visible'); document.querySelectorAll('.doc-close').forEach(e=>e.style.display='none');">
     <div id="doc-content" onclick="event.stopPropagation();">
 
       <h2>Cadena de señal</h2>
