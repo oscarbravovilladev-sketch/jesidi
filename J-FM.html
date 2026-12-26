@@ -587,12 +587,12 @@
       synth.mod.connect(synth.modGain);
       synth.modGain.connect(synth.carrier.frequency);
 
-      // Sub (-1 octava)
+      // Sub (-1 octava) — reducido para altavoces movil
       synth.sub = ctx.createOscillator();
       synth.sub.type = 'triangle';
       synth.sub.frequency.value = hz / 2;
       synth.subGain = ctx.createGain();
-      synth.subGain.gain.value = P.subVol;
+      synth.subGain.gain.value = P.subVol * 0.25;
       synth.sub.connect(synth.subGain);
 
       // Fifth
@@ -731,19 +731,25 @@
       synth.master.connect(synth.analyser);
       synth.melFilter.connect(synth.analyser);
 
-      // Safety HP + limiter
+      // Safety HP + limiter — agresivo para altavoces movil
       var safetyHP = ctx.createBiquadFilter();
       safetyHP.type = 'highpass';
-      safetyHP.frequency.value = 55;
-      safetyHP.Q.value = 0.5;
+      safetyHP.frequency.value = 150;  // altavoces movil no reproducen <150Hz
+      safetyHP.Q.value = 0.7;
+      // Segundo HP en cascada — pendiente mas pronunciada (-24dB/oct)
+      var safetyHP2 = ctx.createBiquadFilter();
+      safetyHP2.type = 'highpass';
+      safetyHP2.frequency.value = 120;
+      safetyHP2.Q.value = 0.7;
       synth.limiter = ctx.createDynamicsCompressor();
-      synth.limiter.threshold.value = -8;
-      synth.limiter.knee.value = 6;
-      synth.limiter.ratio.value = 12;
-      synth.limiter.attack.value = 0.003;
-      synth.limiter.release.value = 0.15;
+      synth.limiter.threshold.value = -12;  // mas agresivo
+      synth.limiter.knee.value = 3;
+      synth.limiter.ratio.value = 20;
+      synth.limiter.attack.value = 0.001;
+      synth.limiter.release.value = 0.1;
       synth.analyser.connect(safetyHP);
-      safetyHP.connect(synth.limiter);
+      safetyHP.connect(safetyHP2);
+      safetyHP2.connect(synth.limiter);
       synth.limiter.connect(ctx.destination);
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
@@ -762,8 +768,8 @@
         .concat(synth.modes)
         .forEach(function(o) { o.start(); });
 
-      // Fade in
-      smooth(synth.master.gain, P.masterVol, 1.0);
+      // Fade in — volumen reducido para altavoces movil
+      smooth(synth.master.gain, P.masterVol * 0.7, 1.0);
 
       // Solo melodia 1 (sin mel2)
       synth.melTimer = setTimeout(playMelodyNote, 3000);
