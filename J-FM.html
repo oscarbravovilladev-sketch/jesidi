@@ -163,10 +163,9 @@
     }
   </style>
   <script>
-    // Detectar movil/tablet antes de cargar p5
-    // iPadOS se anuncia como Mac — detectar por touch + pantalla pequeña
+    // Detectar movil/tablet — maxTouchPoints>1 caza tablets en "modo escritorio"
     window._isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
-      || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent));
+      || (navigator.maxTouchPoints > 1);
   </script>
   <script>if(!window._isMobile)document.write('<scr'+'ipt src="https://cdn.jsdelivr.net/npm/p5@1.11.7/lib/p5.js"><\/scr'+'ipt>');</script>
   <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19/dist/lil-gui.umd.min.js"></script>
@@ -183,7 +182,7 @@
   <div id="overlay">
     <div class="om">&#2384;</div>
     <div class="desc">
-      Este es un <em>instrumento generativo 0 test </em> que compone
+      Este es un <em>instrumento generativo 0 test 2</em> que compone
       música meditativa en tiempo real.
       <div class="sep"></div>
       Dos drones continuos crean un fondo vivo
@@ -565,15 +564,20 @@
       return conv;
     }
 
-    // --- Init FM Synth MOBILE — version ligera (~15 nodos vs ~70) ---
+    // --- Init FM Synth MOBILE — version ligera, optimizada para altavoces pequenos ---
     function initSynthMobile() {
       const ctx = new (window.AudioContext || window.webkitAudioContext)({
         latencyHint: 'playback',
-        sampleRate: 24000  // mitad de sample rate = mitad de CPU
+        sampleRate: 24000
       });
       synth.ctx = ctx;
       if (ctx.state === 'suspended') ctx.resume();
-      const hz = getFreq();
+
+      // Frecuencia minima mas alta para movil — altavoces no reproducen <150Hz
+      var hz = FREQS[P.freqKey].hz;
+      while (hz > 300) hz /= 2;  // carrier entre 150-300Hz (no <150Hz)
+      if (hz < 150) hz *= 2;
+      synth._mobileHz = hz;
 
       // Carrier — triangle (zanfona)
       synth.carrier = ctx.createOscillator();
@@ -589,45 +593,43 @@
       synth.mod.connect(synth.modGain);
       synth.modGain.connect(synth.carrier.frequency);
 
-      // Sub (-1 octava) — reducido para altavoces movil
+      // Sub (-1 octava) — muy reducido, el altavoz lo distorsiona
       synth.sub = ctx.createOscillator();
-      synth.sub.type = 'triangle';
+      synth.sub.type = 'sine';  // sine en vez de triangle = menos armonicos graves
       synth.sub.frequency.value = hz / 2;
       synth.subGain = ctx.createGain();
-      synth.subGain.gain.value = P.subVol * 0.25;
+      synth.subGain.gain.value = P.subVol * 0.15;
       synth.sub.connect(synth.subGain);
 
-      // Fifth
+      // Fifth — ligeramente subido para compensar la falta de graves
       synth.fifth = ctx.createOscillator();
       synth.fifth.type = 'sine';
       synth.fifth.frequency.value = hz * 1.5;
       synth.fifthGain = ctx.createGain();
-      synth.fifthGain.gain.value = P.fifthVol;
+      synth.fifthGain.gain.value = P.fifthVol * 1.2;
       synth.fifth.connect(synth.fifthGain);
 
       // Mix bus
       synth.dryGain = ctx.createGain();
       synth.dryGain.gain.value = 1 - P.reverbMix;
       synth.wetGain = ctx.createGain();
-      synth.wetGain.gain.value = P.reverbMix;
+      synth.wetGain.gain.value = P.reverbMix * 0.7;  // menos reverb en movil
 
       // Zanfona bus
       synth.legacyGain = ctx.createGain();
-      synth.legacyGain.gain.value = 0.12;
+      synth.legacyGain.gain.value = 0.10;  // un poco menos que desktop
       synth.carrier.connect(synth.legacyGain);
       synth.subGain.connect(synth.legacyGain);
       synth.fifthGain.connect(synth.legacyGain);
       synth.legacyGain.connect(synth.dryGain);
       synth.legacyGain.connect(synth.wetGain);
 
-      // Modos Rin — solo 6 (sin beating pairs, sin shimmer)
+      // Modos Rin — solo 4 (minimo viable)
       var BOWL_MODES_LITE = [
-        [1.0000, 0.4500, 0.10, 0.0],   // EARTH fundamental
-        [2.0000, 0.0600, 0.18, 0.0],   // EARTH octava
-        [1.659,  0.0025, 0.55, -0.30],  // MYSTERY
-        [2.6350, 0.0400, 0.28, -0.35],  // BODY modo 2
-        [4.9100, 0.0120, 0.42, -0.50],  // BODY modo 3
-        [7.7600, 0.0050, 0.55, 0.45],   // HEART
+        [1.0000, 0.4500, 0.10],   // EARTH fundamental
+        [2.0000, 0.0600, 0.18],   // EARTH octava
+        [2.6350, 0.0400, 0.28],   // BODY modo 2
+        [7.7600, 0.0050, 0.55],   // HEART
       ];
 
       synth.modes = [];
@@ -638,9 +640,9 @@
       synth.modeVolatilities = [];
 
       synth.modalMaster = ctx.createGain();
-      synth.modalMaster.gain.value = P.modalVol;
+      synth.modalMaster.gain.value = P.modalVol * 0.8;
 
-      // 1 buffer AM compartido (en vez de 3+1)
+      // 1 buffer AM compartido
       var sharedAM = ctx.createBufferSource();
       sharedAM.buffer = createSlowRandomBuffer(ctx, 28, 20);
       sharedAM.loop = true;
@@ -659,7 +661,6 @@
         var gain = ctx.createGain();
         gain.gain.value = finalGain;
 
-        // AM simple desde buffer compartido
         var amScale = ctx.createGain();
         amScale.gain.value = finalGain * P.modalAMDepth * 0.5;
         sharedAM.connect(amScale);
@@ -680,13 +681,35 @@
         synth.modeVolatilities.push(volatility);
       });
 
-      // Modos al mix (ruta simple, sin shimmer bypass)
       synth.modalMaster.connect(synth.dryGain);
       synth.modalMaster.connect(synth.wetGain);
 
-      // Reverb
-      synth.reverb = createReverb(ctx, 6, 1.5, 0.88);
-      synth.wetGain.connect(synth.reverb);
+      // Reverb ligero — delay feedback en vez de convolver (menos CPU)
+      var reverbDelay = ctx.createDelay(0.5);
+      reverbDelay.delayTime.value = 0.08;
+      var reverbFB = ctx.createGain();
+      reverbFB.gain.value = 0.55;
+      var reverbLP = ctx.createBiquadFilter();
+      reverbLP.type = 'lowpass';
+      reverbLP.frequency.value = 2000;
+      reverbLP.Q.value = 0.3;
+      var reverbDelay2 = ctx.createDelay(0.5);
+      reverbDelay2.delayTime.value = 0.13;
+      var reverbFB2 = ctx.createGain();
+      reverbFB2.gain.value = 0.45;
+      var reverbLP2 = ctx.createBiquadFilter();
+      reverbLP2.type = 'lowpass';
+      reverbLP2.frequency.value = 1500;
+      reverbLP2.Q.value = 0.3;
+      // Dos lineas de delay cruzadas = pseudo-reverb estereo
+      synth.wetGain.connect(reverbDelay);
+      reverbDelay.connect(reverbLP);
+      reverbLP.connect(reverbFB);
+      reverbFB.connect(reverbDelay);
+      synth.wetGain.connect(reverbDelay2);
+      reverbDelay2.connect(reverbLP2);
+      reverbLP2.connect(reverbFB2);
+      reverbFB2.connect(reverbDelay2);
 
       // Warmth filter
       synth.warmFilter = ctx.createBiquadFilter();
@@ -698,21 +721,22 @@
       synth.master = ctx.createGain();
       synth.master.gain.value = 0;
       synth.dryGain.connect(synth.warmFilter);
-      synth.reverb.connect(synth.warmFilter);
+      reverbLP.connect(synth.warmFilter);
+      reverbLP2.connect(synth.warmFilter);
       synth.warmFilter.connect(synth.master);
 
-      // Melodia bus simple (sin chorus, sin comb, sin HRTF, sin resonancia)
+      // Melodia bus simple
       synth.melBus = ctx.createGain();
       synth.melBus.gain.value = 1.0;
 
-      // Delay melodico (el efecto clave)
+      // Delay melodico
       synth.melDelay = ctx.createDelay(1.5);
       synth.melDelay.delayTime.value = 0.55;
       synth.melDelayFB = ctx.createGain();
-      synth.melDelayFB.gain.value = 0.30;
+      synth.melDelayFB.gain.value = 0.25;  // menos feedback = menos acumulacion
       synth.melDelayFilter = ctx.createBiquadFilter();
       synth.melDelayFilter.type = 'lowpass';
-      synth.melDelayFilter.frequency.value = 1600;
+      synth.melDelayFilter.frequency.value = 1400;
       synth.melDelayFilter.Q.value = 0.5;
       synth.melDelay.connect(synth.melDelayFilter);
       synth.melDelayFilter.connect(synth.melDelayFB);
@@ -726,33 +750,58 @@
       synth.melFilter.Q.value = 0.5;
       synth.melBus.connect(synth.melFilter);
 
-      // Analyser (ligero)
+      // === CADENA DE SALIDA OPTIMIZADA PARA ALTAVOCES MOVIL ===
+
+      // Analyser
       synth.analyser = ctx.createAnalyser();
       synth.analyser.fftSize = 128;
       synth.analyser.smoothingTimeConstant = 0.85;
       synth.master.connect(synth.analyser);
       synth.melFilter.connect(synth.analyser);
 
-      // Safety HP + limiter — agresivo para altavoces movil
+      // 1) Highpass agresivo — corta todo lo que el altavoz no puede (-24dB/oct)
       var safetyHP = ctx.createBiquadFilter();
       safetyHP.type = 'highpass';
-      safetyHP.frequency.value = 150;  // altavoces movil no reproducen <150Hz
+      safetyHP.frequency.value = 180;
       safetyHP.Q.value = 0.7;
-      // Segundo HP en cascada — pendiente mas pronunciada (-24dB/oct)
       var safetyHP2 = ctx.createBiquadFilter();
       safetyHP2.type = 'highpass';
-      safetyHP2.frequency.value = 120;
+      safetyHP2.frequency.value = 140;
       safetyHP2.Q.value = 0.7;
+
+      // 2) Low-shelf — reduce graves suavemente (mas musical que cortar)
+      var lowShelf = ctx.createBiquadFilter();
+      lowShelf.type = 'lowshelf';
+      lowShelf.frequency.value = 300;
+      lowShelf.gain.value = -6;  // -6dB por debajo de 300Hz
+
+      // 3) Presence boost — compensa la falta de cuerpo con claridad
+      var presence = ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.value = 1800;
+      presence.Q.value = 0.8;
+      presence.gain.value = 3.5;  // +3.5dB en 1.8kHz
+
+      // 4) Limiter agresivo
       synth.limiter = ctx.createDynamicsCompressor();
-      synth.limiter.threshold.value = -12;  // mas agresivo
-      synth.limiter.knee.value = 3;
+      synth.limiter.threshold.value = -15;
+      synth.limiter.knee.value = 2;
       synth.limiter.ratio.value = 20;
       synth.limiter.attack.value = 0.001;
-      synth.limiter.release.value = 0.1;
+      synth.limiter.release.value = 0.08;
+
+      // 5) Ceiling trim — margen final para que nada sature
+      var ceiling = ctx.createGain();
+      ceiling.gain.value = 0.75;
+
+      // Cadena: analyser → HP → HP2 → lowShelf → presence → limiter → ceiling → out
       synth.analyser.connect(safetyHP);
       safetyHP.connect(safetyHP2);
-      safetyHP2.connect(synth.limiter);
-      synth.limiter.connect(ctx.destination);
+      safetyHP2.connect(lowShelf);
+      lowShelf.connect(presence);
+      presence.connect(synth.limiter);
+      synth.limiter.connect(ceiling);
+      ceiling.connect(ctx.destination);
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
 
@@ -770,8 +819,8 @@
         .concat(synth.modes)
         .forEach(function(o) { o.start(); });
 
-      // Fade in — volumen reducido para altavoces movil
-      smooth(synth.master.gain, P.masterVol * 0.7, 1.0);
+      // Fade in
+      smooth(synth.master.gain, P.masterVol * 0.6, 1.0);
 
       // Solo melodia 1 (sin mel2)
       synth.melTimer = setTimeout(playMelodyNote, 3000);
