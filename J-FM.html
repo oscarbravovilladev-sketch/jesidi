@@ -97,6 +97,10 @@
       z-index: 10000 !important;
       right: 0 !important; margin: 0 !important;
       width: 240px !important;
+      touch-action: pan-y !important;
+    }
+    .lil-gui .controller {
+      touch-action: none !important;
     }
 
     #overlay .doc-link {
@@ -2906,9 +2910,9 @@ void main(){
     gl_FragColor = vec4(col, 1.0);
 }`;
 
-    // Shader movil — 16 organismos con generaciones/mutacion/entropy (como el original pero ligero)
+    // Shader movil — 12 organismos con generaciones/mutacion/entropy (como el original pero ligero)
     const fragShaderMobile = `#ifdef GL_ES
-precision mediump float;
+precision highp float;
 #endif
 
 uniform vec2  iResolution;
@@ -3016,8 +3020,10 @@ void main(){
         c.elt.style.left = '0';
         c.elt.style.width = '100%';
         c.elt.style.height = '100%';
-        p.pixelDensity(mobile ? 0.5 : 1);
-        p.frameRate(mobile ? 12 : 30);
+        c.elt.style.pointerEvents = 'none';
+        c.elt.style.zIndex = '5';
+        p.pixelDensity(1);
+        p.frameRate(mobile ? 15 : 30);
         p.noStroke();
         theShader = p.createShader(vertShader, mobile ? fragShaderMobile : fragShader);
       };
