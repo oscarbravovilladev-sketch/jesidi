@@ -563,6 +563,291 @@
       return conv;
     }
 
+    // --- Init FM Synth MOBILE — version ligera (~15 nodos vs ~70) ---
+    function initSynthMobile() {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)({
+        latencyHint: 'playback',
+        sampleRate: 24000  // mitad de sample rate = mitad de CPU
+      });
+      synth.ctx = ctx;
+      if (ctx.state === 'suspended') ctx.resume();
+      const hz = getFreq();
+
+      // Carrier — triangle (zanfona)
+      synth.carrier = ctx.createOscillator();
+      synth.carrier.type = 'triangle';
+      synth.carrier.frequency.value = hz;
+
+      // FM modulator (minimo)
+      synth.mod = ctx.createOscillator();
+      synth.mod.type = 'sine';
+      synth.mod.frequency.value = hz * P.fmRatio;
+      synth.modGain = ctx.createGain();
+      synth.modGain.gain.value = hz * P.fmRatio * P.fmIndex;
+      synth.mod.connect(synth.modGain);
+      synth.modGain.connect(synth.carrier.frequency);
+
+      // Sub (-1 octava)
+      synth.sub = ctx.createOscillator();
+      synth.sub.type = 'triangle';
+      synth.sub.frequency.value = hz / 2;
+      synth.subGain = ctx.createGain();
+      synth.subGain.gain.value = P.subVol;
+      synth.sub.connect(synth.subGain);
+
+      // Fifth
+      synth.fifth = ctx.createOscillator();
+      synth.fifth.type = 'sine';
+      synth.fifth.frequency.value = hz * 1.5;
+      synth.fifthGain = ctx.createGain();
+      synth.fifthGain.gain.value = P.fifthVol;
+      synth.fifth.connect(synth.fifthGain);
+
+      // Mix bus
+      synth.dryGain = ctx.createGain();
+      synth.dryGain.gain.value = 1 - P.reverbMix;
+      synth.wetGain = ctx.createGain();
+      synth.wetGain.gain.value = P.reverbMix;
+
+      // Zanfona bus
+      synth.legacyGain = ctx.createGain();
+      synth.legacyGain.gain.value = 0.12;
+      synth.carrier.connect(synth.legacyGain);
+      synth.subGain.connect(synth.legacyGain);
+      synth.fifthGain.connect(synth.legacyGain);
+      synth.legacyGain.connect(synth.dryGain);
+      synth.legacyGain.connect(synth.wetGain);
+
+      // Modos Rin — solo 6 (sin beating pairs, sin shimmer)
+      var BOWL_MODES_LITE = [
+        [1.0000, 0.4500, 0.10, 0.0],   // EARTH fundamental
+        [2.0000, 0.0600, 0.18, 0.0],   // EARTH octava
+        [1.659,  0.0025, 0.55, -0.30],  // MYSTERY
+        [2.6350, 0.0400, 0.28, -0.35],  // BODY modo 2
+        [4.9100, 0.0120, 0.42, -0.50],  // BODY modo 3
+        [7.7600, 0.0050, 0.55, 0.45],   // HEART
+      ];
+
+      synth.modes = [];
+      synth.modeGains = [];
+      synth.modeDirectorGains = [];
+      synth.modeRatios = [];
+      synth.modeBaseGains = [];
+      synth.modeVolatilities = [];
+
+      synth.modalMaster = ctx.createGain();
+      synth.modalMaster.gain.value = P.modalVol;
+
+      // 1 buffer AM compartido (en vez de 3+1)
+      var sharedAM = ctx.createBufferSource();
+      sharedAM.buffer = createSlowRandomBuffer(ctx, 28, 20);
+      sharedAM.loop = true;
+
+      BOWL_MODES_LITE.forEach(function(def) {
+        var ratio = def[0], baseGain = def[1], volatility = def[2];
+        var brightScale = Math.pow(P.modalBright * 2, Math.log2(ratio || 1));
+        brightScale = Math.min(brightScale, 2.0);
+        var decayScale = Math.pow(1 - P.modalDecay, Math.log2(ratio || 1));
+        var finalGain = baseGain * brightScale * decayScale;
+
+        var osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = hz * ratio;
+
+        var gain = ctx.createGain();
+        gain.gain.value = finalGain;
+
+        // AM simple desde buffer compartido
+        var amScale = ctx.createGain();
+        amScale.gain.value = finalGain * P.modalAMDepth * 0.5;
+        sharedAM.connect(amScale);
+        amScale.connect(gain.gain);
+
+        var dirGain = ctx.createGain();
+        dirGain.gain.value = 0;
+
+        osc.connect(gain);
+        gain.connect(dirGain);
+        dirGain.connect(synth.modalMaster);
+
+        synth.modes.push(osc);
+        synth.modeGains.push(gain);
+        synth.modeDirectorGains.push(dirGain);
+        synth.modeRatios.push(ratio);
+        synth.modeBaseGains.push(baseGain);
+        synth.modeVolatilities.push(volatility);
+      });
+
+      // Modos al mix (ruta simple, sin shimmer bypass)
+      synth.modalMaster.connect(synth.dryGain);
+      synth.modalMaster.connect(synth.wetGain);
+
+      // Reverb
+      synth.reverb = createReverb(ctx, 6, 1.5, 0.88);
+      synth.wetGain.connect(synth.reverb);
+
+      // Warmth filter
+      synth.warmFilter = ctx.createBiquadFilter();
+      synth.warmFilter.type = 'lowpass';
+      synth.warmFilter.frequency.value = warmthToHz(P.warmth);
+      synth.warmFilter.Q.value = 0.7;
+
+      // Master
+      synth.master = ctx.createGain();
+      synth.master.gain.value = 0;
+      synth.dryGain.connect(synth.warmFilter);
+      synth.reverb.connect(synth.warmFilter);
+      synth.warmFilter.connect(synth.master);
+
+      // Melodia bus simple (sin chorus, sin comb, sin HRTF, sin resonancia)
+      synth.melBus = ctx.createGain();
+      synth.melBus.gain.value = 1.0;
+
+      // Delay melodico (el efecto clave)
+      synth.melDelay = ctx.createDelay(1.5);
+      synth.melDelay.delayTime.value = 0.55;
+      synth.melDelayFB = ctx.createGain();
+      synth.melDelayFB.gain.value = 0.30;
+      synth.melDelayFilter = ctx.createBiquadFilter();
+      synth.melDelayFilter.type = 'lowpass';
+      synth.melDelayFilter.frequency.value = 1600;
+      synth.melDelayFilter.Q.value = 0.5;
+      synth.melDelay.connect(synth.melDelayFilter);
+      synth.melDelayFilter.connect(synth.melDelayFB);
+      synth.melDelayFB.connect(synth.melDelay);
+      synth.melDelay.connect(synth.melBus);
+
+      // Filtro melodia
+      synth.melFilter = ctx.createBiquadFilter();
+      synth.melFilter.type = 'lowpass';
+      synth.melFilter.frequency.value = warmthToHz(P.warmth) * 2;
+      synth.melFilter.Q.value = 0.5;
+      synth.melBus.connect(synth.melFilter);
+
+      // Analyser (ligero)
+      synth.analyser = ctx.createAnalyser();
+      synth.analyser.fftSize = 128;
+      synth.analyser.smoothingTimeConstant = 0.85;
+      synth.master.connect(synth.analyser);
+      synth.melFilter.connect(synth.analyser);
+
+      // Safety HP + limiter
+      var safetyHP = ctx.createBiquadFilter();
+      safetyHP.type = 'highpass';
+      safetyHP.frequency.value = 55;
+      safetyHP.Q.value = 0.5;
+      synth.limiter = ctx.createDynamicsCompressor();
+      synth.limiter.threshold.value = -8;
+      synth.limiter.knee.value = 6;
+      synth.limiter.ratio.value = 12;
+      synth.limiter.attack.value = 0.003;
+      synth.limiter.release.value = 0.15;
+      synth.analyser.connect(safetyHP);
+      safetyHP.connect(synth.limiter);
+      synth.limiter.connect(ctx.destination);
+
+      synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
+
+      // Breath LFO (necesario para updateFromSensor)
+      synth.breathLFO = ctx.createOscillator();
+      synth.breathLFO.type = 'sine';
+      synth.breathLFO.frequency.value = 0.25;
+      synth.breathAM = ctx.createGain();
+      synth.breathAM.gain.value = 0;
+      synth.breathLFO.connect(synth.breathAM);
+      synth.breathAM.connect(synth.master.gain);
+
+      // Start
+      [synth.carrier, synth.mod, synth.sub, synth.fifth, synth.breathLFO, sharedAM]
+        .concat(synth.modes)
+        .forEach(function(o) { o.start(); });
+
+      // Fade in
+      smooth(synth.master.gain, P.masterVol, 1.0);
+
+      // Solo melodia 1 (sin mel2)
+      synth.melTimer = setTimeout(playMelodyNote, 3000);
+
+      // Director — reutiliza el mismo sistema
+      var actorDefs = {
+        earth:   { indices: [], color: 'earth' },
+        mystery: { indices: [], color: 'mystery' },
+        body:    { indices: [], color: 'body' },
+        heart:   { indices: [], color: 'heart' },
+        shimmer: { indices: [], color: 'shimmer' }
+      };
+      synth.modeRatios.forEach(function(ratio, idx) {
+        if (ratio <= 1.01 || (ratio > 1.99 && ratio < 2.01)) actorDefs.earth.indices.push(idx);
+        else if (ratio < 2) actorDefs.mystery.indices.push(idx);
+        else if (ratio < 6.5) actorDefs.body.indices.push(idx);
+        else if (ratio < 9.5) actorDefs.heart.indices.push(idx);
+        else actorDefs.shimmer.indices.push(idx);
+      });
+
+      var JOURNEY = [
+        { name: 'despertar', actors: { earth: 0.12 }, duration: [16, 24], melScale: 0.2 },
+        { name: 'aliento', actors: { earth: 0.16, body: 0.06 }, duration: [16, 28], melScale: 0.5 },
+        { name: 'raices', actors: { earth: 0.20, mystery: 0.10 }, duration: [20, 32], melScale: 0.4 },
+        { name: 'expansion', actors: { earth: 0.18, body: 0.14, mystery: 0.06 }, duration: [20, 36], melScale: 0.7 },
+        { name: 'corazon', actors: { earth: 0.15, heart: 0.20 }, duration: [20, 32], melScale: 0.6 },
+        { name: 'vuelo', actors: { earth: 0.16, heart: 0.08 }, duration: [12, 20], melScale: 0.5 },
+        { name: 'voz', actors: { earth: 0.14 }, duration: [24, 36], melScale: 1.0 },
+        { name: 'descenso', actors: { earth: 0.22, body: 0.10, mystery: 0.14 }, duration: [20, 32], melScale: 0.6 },
+        { name: 'eco', actors: { earth: 0.14, heart: 0.10 }, duration: [16, 24], melScale: 0.4 },
+        { name: 'marea', actors: { earth: 0.20, body: 0.16, heart: 0.06 }, duration: [20, 32], melScale: 0.8 },
+        { name: 'susurro', actors: { earth: 0.14, mystery: 0.12 }, duration: [16, 28], melScale: 0.3 },
+        { name: 'canto', actors: { earth: 0.16, body: 0.08, heart: 0.16 }, duration: [20, 32], melScale: 0.9 },
+        { name: 'brisa', actors: { earth: 0.16 }, duration: [12, 20], melScale: 0.4 },
+        { name: 'retorno', actors: { earth: 0.18, body: 0.06, mystery: 0.04 }, duration: [20, 28], melScale: 0.6 },
+        { name: 'memoria', actors: { earth: 0.14, heart: 0.08 }, duration: [16, 28], melScale: 0.7 },
+        { name: 'silencio', actors: { earth: 0.14 }, duration: [16, 24], melScale: 0.1 },
+      ];
+
+      synth.director = { journeyIdx: 0, cycle: 0, actors: actorDefs, melScale: 0.5, timer: null };
+
+      function directorTickMobile() {
+        if (!synth.ctx || synth.ctx.state !== 'running') {
+          synth.director.timer = setTimeout(directorTickMobile, 3000);
+          return;
+        }
+        var step = JOURNEY[synth.director.journeyIdx];
+        var t = synth.ctx.currentTime;
+        var fadeTC = 5 + Math.random() * 5;
+        Object.keys(actorDefs).forEach(function(actorName) {
+          var actor = actorDefs[actorName];
+          var target = (step.actors[actorName] || 0) * (0.85 + Math.random() * 0.30);
+          actor.indices.forEach(function(idx) {
+            synth.modeDirectorGains[idx].gain.setTargetAtTime(target, t, fadeTC);
+          });
+        });
+        synth.director.melScale = step.melScale;
+        var totalEnergy = 0;
+        Object.keys(step.actors).forEach(function(k) { totalEnergy += step.actors[k]; });
+        synth.master.gain.setTargetAtTime(P.masterVol * (0.7 + totalEnergy * 0.25), t, fadeTC);
+        var journeyText = (synth.director.journeyIdx + 1) + '/' + JOURNEY.length + ' ' + step.name;
+        var domJourney = document.getElementById('v-journey');
+        if (domJourney) domJourney.textContent = journeyText;
+        var domFreq = document.getElementById('v-freq');
+        if (domFreq) domFreq.textContent = FREQS[P.freqKey].hz + ' Hz';
+        synth.director.journeyIdx++;
+        if (synth.director.journeyIdx >= JOURNEY.length) {
+          synth.director.journeyIdx = 0;
+          synth.director.cycle++;
+          if (P.freqRandom) {
+            var keys = Object.keys(FREQS);
+            var newKey = keys[Math.floor(Math.random() * keys.length)];
+            while (newKey === P.freqKey && keys.length > 1) newKey = keys[Math.floor(Math.random() * keys.length)];
+            P.freqKey = newKey;
+            setFreq(FREQS[newKey].hz);
+          }
+        }
+        var dur = step.duration[0] + Math.random() * (step.duration[1] - step.duration[0]);
+        dur *= (0.9 + Math.random() * 0.2);
+        synth.director.timer = setTimeout(directorTickMobile, dur * 1000);
+      }
+      synth.director.timer = setTimeout(directorTickMobile, 2000);
+    }
+
     // --- Init FM Synth ---
     function initSynth() {
       // latencyHint 'playback' = buffer grande → menos glitches en móvil
@@ -1477,15 +1762,15 @@
         synth.mod.frequency.setValueAtTime(hz * P.fmRatio, t);
         synth.modGain.gain.setValueAtTime(hz * P.fmRatio * P.fmIndex, t);
         synth.sub.frequency.setValueAtTime(hz / 2, t);
-        synth.subPad.frequency.setValueAtTime(hz / 2, t);
-        synth.subSub.frequency.setValueAtTime(hz / 4, t);
-        synth.subSubPad.frequency.setValueAtTime(hz / 4, t);
+        if (synth.subPad) synth.subPad.frequency.setValueAtTime(hz / 2, t);
+        if (synth.subSub) synth.subSub.frequency.setValueAtTime(hz / 4, t);
+        if (synth.subSubPad) synth.subSubPad.frequency.setValueAtTime(hz / 4, t);
         synth.fifth.frequency.setValueAtTime(hz * 1.5, t);
-        synth.pad.frequency.setValueAtTime(hz, t);
-        synth.pad2.frequency.setValueAtTime(hz, t);
-        synth.d2oscA.frequency.setValueAtTime(hz, t);
-        synth.d2oscB.frequency.setValueAtTime(hz * 1.5, t);
-        synth.d2oscC.frequency.setValueAtTime(hz / 2, t);
+        if (synth.pad) synth.pad.frequency.setValueAtTime(hz, t);
+        if (synth.pad2) synth.pad2.frequency.setValueAtTime(hz, t);
+        if (synth.d2oscA) synth.d2oscA.frequency.setValueAtTime(hz, t);
+        if (synth.d2oscB) synth.d2oscB.frequency.setValueAtTime(hz * 1.5, t);
+        if (synth.d2oscC) synth.d2oscC.frequency.setValueAtTime(hz / 2, t);
 
         // Modal partials (con stretch)
         if (synth.modes) {
@@ -1509,26 +1794,28 @@
       smooth(synth.modGain.gain, hz * P.fmRatio * P.fmIndex, 0.2);
       smooth(synth.subGain.gain, P.subVol, 0.2);
       synth.sub.detune.setTargetAtTime(P.subDetune, synth.ctx.currentTime, 0.1);
-      synth.subPad.detune.setTargetAtTime(-P.subDetune, synth.ctx.currentTime, 0.1);
-      smooth(synth.subSubGain.gain, P.subSubVol, 0.2);
-      synth.subSub.detune.setTargetAtTime(P.subSubDetune, synth.ctx.currentTime, 0.1);
-      synth.subSubPad.detune.setTargetAtTime(-P.subSubDetune, synth.ctx.currentTime, 0.1);
+      if (synth.subPad) synth.subPad.detune.setTargetAtTime(-P.subDetune, synth.ctx.currentTime, 0.1);
+      if (synth.subSubGain) smooth(synth.subSubGain.gain, P.subSubVol, 0.2);
+      if (synth.subSub) synth.subSub.detune.setTargetAtTime(P.subSubDetune, synth.ctx.currentTime, 0.1);
+      if (synth.subSubPad) synth.subSubPad.detune.setTargetAtTime(-P.subSubDetune, synth.ctx.currentTime, 0.1);
       smooth(synth.fifthGain.gain, P.fifthVol, 0.2);
-      smooth(synth.padGain.gain, P.padVol, 0.2);
-      smooth(synth.pad2Gain.gain, P.pad2Vol, 0.2);
-      synth.pad.detune.setTargetAtTime(P.padDetune, synth.ctx.currentTime, 0.1);
-      synth.pad2.detune.setTargetAtTime(-P.padDetune, synth.ctx.currentTime, 0.1);
+      if (synth.padGain) smooth(synth.padGain.gain, P.padVol, 0.2);
+      if (synth.pad2Gain) smooth(synth.pad2Gain.gain, P.pad2Vol, 0.2);
+      if (synth.pad) synth.pad.detune.setTargetAtTime(P.padDetune, synth.ctx.currentTime, 0.1);
+      if (synth.pad2) synth.pad2.detune.setTargetAtTime(-P.padDetune, synth.ctx.currentTime, 0.1);
       smooth(synth.dryGain.gain, 1 - P.reverbMix, 0.2);
       smooth(synth.wetGain.gain, P.reverbMix, 0.2);
       // Drone 2 — actualizar volumen y movimiento
-      smooth(synth.d2master.gain, P.d2Vol, 0.3);
-      synth.d2amScale.gain.value = P.d2Vol * 0.35;
-      synth.d2lfoModA.gain.value = P.d2Drift;
-      synth.d2lfoModB.gain.value = P.d2Drift * 0.8;
-      synth.d2lfoModC.gain.value = P.d2Drift * 1.2;
-      synth.d2lfoA.frequency.value = P.d2Rate * 0.9;
-      synth.d2lfoB.frequency.value = P.d2Rate * 1.25;
-      synth.d2lfoC.frequency.value = P.d2Rate * 0.65;
+      if (synth.d2master) {
+        smooth(synth.d2master.gain, P.d2Vol, 0.3);
+        synth.d2amScale.gain.value = P.d2Vol * 0.35;
+        synth.d2lfoModA.gain.value = P.d2Drift;
+        synth.d2lfoModB.gain.value = P.d2Drift * 0.8;
+        synth.d2lfoModC.gain.value = P.d2Drift * 1.2;
+        synth.d2lfoA.frequency.value = P.d2Rate * 0.9;
+        synth.d2lfoB.frequency.value = P.d2Rate * 1.25;
+        synth.d2lfoC.frequency.value = P.d2Rate * 0.65;
+      }
       smooth(synth.breathAM.gain, P.breathAMDepth, 0.2);
       smooth(synth.master.gain, P.masterVol * (1 - P.breathAMDepth), 0.3);
       // Resonancia melodica
@@ -1627,8 +1914,8 @@
         const luxNorm = Math.min(sensor.lux / 500, 1);
         smooth(synth.subGain.gain, P.subVol * (1.2 - luxNorm * 0.4), 1.0);
         smooth(synth.fifthGain.gain, P.fifthVol * (0.6 + luxNorm * 0.8), 1.0);
-        smooth(synth.padGain.gain, P.padVol * (1.1 - luxNorm * 0.2), 1.0);
-        smooth(synth.pad2Gain.gain, P.pad2Vol * (1.1 - luxNorm * 0.2), 1.0);
+        if (synth.padGain) smooth(synth.padGain.gain, P.padVol * (1.1 - luxNorm * 0.2), 1.0);
+        if (synth.pad2Gain) smooth(synth.pad2Gain.gain, P.pad2Vol * (1.1 - luxNorm * 0.2), 1.0);
         // Cuarto oscuro = filtro mas calido, luz = ligeramente mas abierto
         if (synth.warmFilter) {
           const filterHz = warmthToHz(P.warmth) * (1 + luxNorm * 0.4);
@@ -1750,10 +2037,35 @@
     function playSingleNote(noteHz, vol, delay) {
       const ctx = synth.ctx;
       if (!ctx) return;
-      window.melNoteHit = 1.0; // dispara el pulso visual
+      window.melNoteHit = 1.0;
       const now = ctx.currentTime + (delay || 0);
       const warm = P.melWarm;
 
+      // MOBILE: solo 2 osciladores por nota (osc + sub)
+      if (window._isMobile) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = noteHz;
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0, now);
+        env.gain.linearRampToValueAtTime(vol, now + 0.05);
+        env.gain.setTargetAtTime(0, now + 0.55, P.melDecay / 2.5);
+        osc.connect(env);
+        const melDry = ctx.createGain();
+        melDry.gain.value = 0.5;
+        const melWet = ctx.createGain();
+        melWet.gain.value = 0.4;
+        env.connect(melDry);
+        env.connect(melWet);
+        melDry.connect(synth.melBus);
+        melWet.connect(synth.melDelay);
+        const startAt = Math.max(now, ctx.currentTime);
+        osc.start(startAt);
+        osc.stop(now + P.melDecay + 2);
+        return;
+      }
+
+      // DESKTOP: version completa (5 osciladores por nota)
       const osc = ctx.createOscillator();
       osc.type = 'sine';
       osc.frequency.value = noteHz;
@@ -2269,7 +2581,12 @@
     document.getElementById('overlay').addEventListener('click', function () {
       if (systemStarted) return;
       this.style.display = 'none';
-      initSynth();
+      if (window._isMobile) {
+        initSynthMobile();
+        console.log('MOBILE: synth ligero (~15 nodos)');
+      } else {
+        initSynth();
+      }
       systemStarted = true;
       // Arrancar demo si no hay sensor real
       if (demoMode) startDemo();
