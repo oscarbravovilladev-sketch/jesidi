@@ -174,6 +174,7 @@
 <body>
   <div id="top-bar">
     <button id="gui-toggle-btn" title="Config">&#9881;</button>
+    <button id="spk-btn" class="set-btn" title="Altavoz / Auriculares">&#127911;</button>
     <button class="set-btn active" data-set="cristal" style="display:none;">CRISTAL <small style="opacity:0.5;font-size:8px">432</small></button>
     <button id="rec-btn" class="set-btn" title="Grabar 30s WAV" style="display:none;">&#9679;</button>
     <button id="mute-btn" class="set-btn" title="Mute" style="display:none;">&#9836;</button>
@@ -182,7 +183,7 @@
   <div id="overlay">
     <div class="om">&#2384;</div>
     <div class="desc">
-      Este es un <em>instrumento generativo 0 test 3/em> que compone
+      Este es un <em>instrumento generativo 0 test 4 </em> que compone
       música meditativa en tiempo real.
       <div class="sep"></div>
       Dos drones continuos crean un fondo vivo
@@ -750,7 +751,7 @@
       synth.melFilter.Q.value = 0.5;
       synth.melBus.connect(synth.melFilter);
 
-      // === CADENA DE SALIDA OPTIMIZADA PARA ALTAVOCES MOVIL ===
+      // === CADENA DE SALIDA — switchable auriculares / altavoz ===
 
       // Analyser
       synth.analyser = ctx.createAnalyser();
@@ -759,49 +760,52 @@
       synth.master.connect(synth.analyser);
       synth.melFilter.connect(synth.analyser);
 
-      // 1) Highpass agresivo — corta todo lo que el altavoz no puede (-24dB/oct)
-      var safetyHP = ctx.createBiquadFilter();
-      safetyHP.type = 'highpass';
-      safetyHP.frequency.value = 180;
-      safetyHP.Q.value = 0.7;
-      var safetyHP2 = ctx.createBiquadFilter();
-      safetyHP2.type = 'highpass';
-      safetyHP2.frequency.value = 140;
-      safetyHP2.Q.value = 0.7;
-
-      // 2) Low-shelf — reduce graves suavemente (mas musical que cortar)
-      var lowShelf = ctx.createBiquadFilter();
-      lowShelf.type = 'lowshelf';
-      lowShelf.frequency.value = 300;
-      lowShelf.gain.value = -6;  // -6dB por debajo de 300Hz
-
-      // 3) Presence boost — compensa la falta de cuerpo con claridad
-      var presence = ctx.createBiquadFilter();
-      presence.type = 'peaking';
-      presence.frequency.value = 1800;
-      presence.Q.value = 0.8;
-      presence.gain.value = 3.5;  // +3.5dB en 1.8kHz
-
-      // 4) Limiter agresivo
+      // Limiter suave (modo auriculares)
       synth.limiter = ctx.createDynamicsCompressor();
-      synth.limiter.threshold.value = -18;
-      synth.limiter.knee.value = 2;
-      synth.limiter.ratio.value = 20;
-      synth.limiter.attack.value = 0.001;
-      synth.limiter.release.value = 0.08;
+      synth.limiter.threshold.value = -6;
+      synth.limiter.knee.value = 10;
+      synth.limiter.ratio.value = 6;
+      synth.limiter.attack.value = 0.005;
+      synth.limiter.release.value = 0.15;
 
-      // 5) Ceiling trim — margen final para que nada sature
-      var ceiling = ctx.createGain();
-      ceiling.gain.value = 0.65;
+      // Cadena speaker EQ — mas suave que antes, para tablets con altavoces decentes
+      synth.spkHP = ctx.createBiquadFilter();
+      synth.spkHP.type = 'highpass';
+      synth.spkHP.frequency.value = 110;   // tablets bajan mas que telefonos
+      synth.spkHP.Q.value = 0.7;
+      synth.spkShelf = ctx.createBiquadFilter();
+      synth.spkShelf.type = 'lowshelf';
+      synth.spkShelf.frequency.value = 250;
+      synth.spkShelf.gain.value = -4;      // -4dB, suave
+      synth.spkPresence = ctx.createBiquadFilter();
+      synth.spkPresence.type = 'peaking';
+      synth.spkPresence.frequency.value = 1800;
+      synth.spkPresence.Q.value = 0.8;
+      synth.spkPresence.gain.value = 2.5;  // +2.5dB presencia
+      synth.spkWarmth = ctx.createBiquadFilter();
+      synth.spkWarmth.type = 'peaking';
+      synth.spkWarmth.frequency.value = 500;
+      synth.spkWarmth.Q.value = 0.6;
+      synth.spkWarmth.gain.value = 1.5;    // +1.5dB calidez en medios
+      synth.spkLimiter = ctx.createDynamicsCompressor();
+      synth.spkLimiter.threshold.value = -14;
+      synth.spkLimiter.knee.value = 4;
+      synth.spkLimiter.ratio.value = 12;
+      synth.spkLimiter.attack.value = 0.002;
+      synth.spkLimiter.release.value = 0.1;
+      synth.spkCeiling = ctx.createGain();
+      synth.spkCeiling.gain.value = 0.72;
+      // Conectar cadena speaker internamente
+      synth.spkHP.connect(synth.spkShelf);
+      synth.spkShelf.connect(synth.spkWarmth);
+      synth.spkWarmth.connect(synth.spkPresence);
+      synth.spkPresence.connect(synth.spkLimiter);
+      synth.spkLimiter.connect(synth.spkCeiling);
+      synth.spkCeiling.connect(ctx.destination);
 
-      // Cadena: analyser → HP → HP2 → lowShelf → presence → limiter → ceiling → out
-      synth.analyser.connect(safetyHP);
-      safetyHP.connect(safetyHP2);
-      safetyHP2.connect(lowShelf);
-      lowShelf.connect(presence);
-      presence.connect(synth.limiter);
-      synth.limiter.connect(ceiling);
-      ceiling.connect(ctx.destination);
+      // Por defecto: modo altavoz en movil
+      synth.analyser.connect(synth.spkHP);
+      synth.speakerMode = true;
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
 
@@ -819,8 +823,11 @@
         .concat(synth.modes)
         .forEach(function(o) { o.start(); });
 
-      // Fade in
+      // Fade in — arranca en modo altavoz
       smooth(synth.master.gain, P.masterVol * 0.5, 1.0);
+      // Marcar boton como altavoz activo
+      var spkBtn = document.getElementById('spk-btn');
+      if (spkBtn) { spkBtn.textContent = '🔈'; spkBtn.classList.add('active'); }
 
       // Solo melodia 1 (sin mel2)
       synth.melTimer = setTimeout(playMelodyNote, 3000);
@@ -1549,15 +1556,52 @@
       synth.melSpatialDry.connect(synth.analyser);
       synth.melSpatialWet.connect(synth.analyser);
 
-      // Limiter — ligero, solo emergencias (menos CPU que compresion agresiva)
+      // Limiter — ligero, solo emergencias
       synth.limiter = ctx.createDynamicsCompressor();
-      synth.limiter.threshold.value = -1;   // solo picos extremos
-      synth.limiter.knee.value = 12;        // transicion muy suave
-      synth.limiter.ratio.value = 4;        // compresion minima
+      synth.limiter.threshold.value = -1;
+      synth.limiter.knee.value = 12;
+      synth.limiter.ratio.value = 4;
       synth.limiter.attack.value = 0.01;
       synth.limiter.release.value = 0.25;
+
+      // === Speaker EQ — cadena para altavoces (bypass por defecto) ===
+      synth.spkHP = ctx.createBiquadFilter();
+      synth.spkHP.type = 'highpass';
+      synth.spkHP.frequency.value = 180;
+      synth.spkHP.Q.value = 0.7;
+      synth.spkHP2 = ctx.createBiquadFilter();
+      synth.spkHP2.type = 'highpass';
+      synth.spkHP2.frequency.value = 140;
+      synth.spkHP2.Q.value = 0.7;
+      synth.spkShelf = ctx.createBiquadFilter();
+      synth.spkShelf.type = 'lowshelf';
+      synth.spkShelf.frequency.value = 300;
+      synth.spkShelf.gain.value = -8;
+      synth.spkPresence = ctx.createBiquadFilter();
+      synth.spkPresence.type = 'peaking';
+      synth.spkPresence.frequency.value = 1800;
+      synth.spkPresence.Q.value = 0.8;
+      synth.spkPresence.gain.value = 3.5;
+      synth.spkLimiter = ctx.createDynamicsCompressor();
+      synth.spkLimiter.threshold.value = -18;
+      synth.spkLimiter.knee.value = 2;
+      synth.spkLimiter.ratio.value = 20;
+      synth.spkLimiter.attack.value = 0.001;
+      synth.spkLimiter.release.value = 0.08;
+      synth.spkCeiling = ctx.createGain();
+      synth.spkCeiling.gain.value = 0.55;
+      // Cadena speaker: HP → HP2 → shelf → presence → limiter → ceiling
+      synth.spkHP.connect(synth.spkHP2);
+      synth.spkHP2.connect(synth.spkShelf);
+      synth.spkShelf.connect(synth.spkPresence);
+      synth.spkPresence.connect(synth.spkLimiter);
+      synth.spkLimiter.connect(synth.spkCeiling);
+      synth.spkCeiling.connect(ctx.destination);
+
+      // Por defecto: modo auriculares (analyser → limiter → out)
       synth.analyser.connect(synth.limiter);
       synth.limiter.connect(ctx.destination);
+      synth.speakerMode = false;
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
 
@@ -2649,6 +2693,32 @@
       if (demoMode) startDemo();
     });
 
+    // --- Speaker / Headphones toggle ---
+    document.getElementById('spk-btn').addEventListener('click', function () {
+      if (!synth.ctx) return;
+      synth.speakerMode = !synth.speakerMode;
+      var t = synth.ctx.currentTime;
+      if (synth.speakerMode) {
+        // Modo ALTAVOZ — EQ protector + menos volumen
+        synth.analyser.disconnect();
+        synth.limiter.disconnect();
+        synth.analyser.connect(synth.spkHP);
+        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.5 : 0.7), t, 0.3);
+        this.textContent = '🔈';
+        this.classList.add('active');
+        console.log('Modo ALTAVOZ');
+      } else {
+        // Modo AURICULARES — sin EQ, volumen completo
+        synth.analyser.disconnect();
+        synth.analyser.connect(synth.limiter);
+        synth.limiter.connect(synth.ctx.destination);
+        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.8 : 1.0), t, 0.3);
+        this.textContent = '🎧';
+        this.classList.remove('active');
+        console.log('Modo AURICULARES');
+      }
+    });
+
     // --- Mute ---
     let muted = false;
     document.getElementById('mute-btn').addEventListener('click', function () {
@@ -2960,8 +3030,16 @@ void main(){
       var mobile = window._isMobile;
 
       p.setup = () => {
-        const c = p.createCanvas(p.windowWidth, p.windowHeight, p.WEBGL);
+        var w = window.innerWidth, h = window.innerHeight;
+        const c = p.createCanvas(w, h, p.WEBGL);
         c.id('p5-canvas');
+        // No usar c.position() — deja que el CSS #p5-canvas controle
+        // Limpiar estilos inline que p5 pueda meter
+        c.elt.style.position = 'fixed';
+        c.elt.style.top = '0';
+        c.elt.style.left = '0';
+        c.elt.style.width = '100%';
+        c.elt.style.height = '100%';
         p.pixelDensity(mobile ? 0.5 : 1);
         p.frameRate(mobile ? 10 : 30);
         p.noStroke();
@@ -3000,7 +3078,7 @@ void main(){
 
         // Shader
         p.shader(theShader);
-        theShader.setUniform('iResolution', [p.width, p.height]);
+        theShader.setUniform('iResolution', [p.width * p.pixelDensity(), p.height * p.pixelDensity()]);
         theShader.setUniform('iTime', t);
         theShader.setUniform('iEnergy', energy);
         theShader.setUniform('iMelHit', noteHit);
@@ -3014,7 +3092,7 @@ void main(){
         p.rect(-p.width / 2, -p.height / 2, p.width, p.height);
       };
 
-      p.windowResized = () => p.resizeCanvas(p.windowWidth, p.windowHeight);
+      p.windowResized = () => p.resizeCanvas(window.innerWidth, window.innerHeight);
     };
 
     new p5(vizSketch);
