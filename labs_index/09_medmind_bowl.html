@@ -75,6 +75,12 @@
       pointer-events: none;
     }
 
+    #headphones-hint {
+      position: fixed; bottom: 12px; right: 14px; z-index: 11;
+      font-size: 18px; color: rgba(200,180,255,0.25);
+      pointer-events: none;
+    }
+
     #sensor-info {
       position: fixed; bottom: 12px; left: 12px; z-index: 11;
       font-size: 11px; color: rgba(200,180,255,0.5);
@@ -297,6 +303,7 @@
   <div id="journey-info">
     <span id="v-journey">--</span> <span id="v-freq" style="opacity:0.5;">432 Hz</span>
   </div>
+  <div id="headphones-hint">&#127911;</div>
   <div id="sensor-info">
     <span>&#9829; <span class="val" id="v-hr">--</span></span>
     <span>resp: <span class="val" id="v-br">--</span></span>
@@ -373,7 +380,12 @@
       melWarm: 0.5,        // equilibrio cristal/madera
       melOctRange: 2.5,    // rango amplio — mas cielo
       melStyle: 'Contemplativo',  // preset de celulas melodicas
+      melScale: 'Pentatonica',   // escala de mel1
+      melOctave: 0,              // transposicion octava (-1, 0, +1)
       melColor: 0.15,      // chorus shimmer (0=aura pura, 0.4=max shimmer)
+      melResonance: 0.0,   // filtro resonante — brillo cristalino
+      melComb: 0.0,        // comb filter — metalico/campana
+      melSpatial: 0.0,     // HRTF 3D — notas se mueven en el espacio
       // Melodia 2 — segunda voz independiente
       mel2Active: true,
       mel2Vol: 0.14,
@@ -549,7 +561,11 @@
 
     // --- Init FM Synth ---
     function initSynth() {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // latencyHint 'playback' = buffer grande → menos glitches en móvil
+      // No necesitamos baja latencia — es generativo, no interactivo
+      const ctx = new (window.AudioContext || window.webkitAudioContext)({
+        latencyHint: 'playback'
+      });
       synth.ctx = ctx;
       // Desbloquear AudioContext (algunos navegadores lo crean suspendido)
       if (ctx.state === 'suspended') ctx.resume();
@@ -1153,16 +1169,71 @@
       synth.melChorusDelay.connect(synth.melColorWet);
       synth.melColorWet.connect(synth.melFilter);
 
-      synth.melFilter.connect(synth.analyser);
+      // === RESONANCIA — filtro peaking que añade brillo cristalino ===
+      synth.melResPeak = ctx.createBiquadFilter();
+      synth.melResPeak.type = 'peaking';
+      synth.melResPeak.frequency.value = hz * 3;  // 3er armónico de la raiz
+      synth.melResPeak.Q.value = 8;
+      synth.melResPeak.gain.value = P.melResonance * 12; // 0-12 dB de boost
 
-      // Limiter — evita distorsion cuando se apilan notas polifonicas + drone + sub-sub
+      // === COMB FILTER — delay muy corto con feedback = resonancia metalica ===
+      synth.melCombDelay = ctx.createDelay(0.05);
+      synth.melCombDelay.delayTime.value = 1 / (hz * 2); // afinado al 2do armonico
+      synth.melCombFB = ctx.createGain();
+      synth.melCombFB.gain.value = 0.7; // feedback alto = resonancia clara
+      synth.melCombDelay.connect(synth.melCombFB);
+      synth.melCombFB.connect(synth.melCombDelay);
+      synth.melCombDry = ctx.createGain();
+      synth.melCombDry.gain.value = 1;
+      synth.melCombWet = ctx.createGain();
+      synth.melCombWet.gain.value = P.melComb;
+
+      // === HRTF 3D — espacializacion real con modelo de cabeza ===
+      synth.melPanner3D = ctx.createPanner();
+      synth.melPanner3D.panningModel = 'HRTF';
+      synth.melPanner3D.distanceModel = 'inverse';
+      synth.melPanner3D.refDistance = 1;
+      synth.melPanner3D.maxDistance = 10;
+      synth.melPanner3D.setPosition(0, 0, 1); // frente
+      synth.melSpatialDry = ctx.createGain();
+      synth.melSpatialDry.gain.value = 1;
+      synth.melSpatialWet = ctx.createGain();
+      synth.melSpatialWet.gain.value = P.melSpatial;
+      // LFO lento para rotar la posicion
+      synth.melSpatialAngle = 0;
+
+      // Cadena: melFilter → resonancia → comb(dry/wet) → spatial(dry/wet) → analyser
+      synth.melFilter.connect(synth.melResPeak);
+      // Comb: dry bypass + wet procesado
+      synth.melResPeak.connect(synth.melCombDry);
+      synth.melResPeak.connect(synth.melCombDelay);
+      synth.melCombDelay.connect(synth.melCombWet);
+      // Spatial: dry bypass + wet HRTF
+      synth.melCombDry.connect(synth.melSpatialDry);
+      synth.melCombWet.connect(synth.melSpatialDry);
+      synth.melCombDry.connect(synth.melPanner3D);
+      synth.melCombWet.connect(synth.melPanner3D);
+      synth.melPanner3D.connect(synth.melSpatialWet);
+      synth.melSpatialDry.connect(synth.analyser);
+      synth.melSpatialWet.connect(synth.analyser);
+
+      // Highpass de seguridad — corta sub-graves que altavoces pequeños no pueden reproducir
+      // En auriculares es inaudible (<60Hz casi no se oye, se siente)
+      // En móvil evita que el cono se sature mecánicamente
+      synth.safetyHP = ctx.createBiquadFilter();
+      synth.safetyHP.type = 'highpass';
+      synth.safetyHP.frequency.value = 55;  // corta solo infra-graves extremos
+      synth.safetyHP.Q.value = 0.5;         // pendiente suave — no colorea
+
+      // Limiter — protege altavoces y evita distorsion
       synth.limiter = ctx.createDynamicsCompressor();
-      synth.limiter.threshold.value = -2;   // solo picos extremos
-      synth.limiter.knee.value = 10;        // transicion muy suave
-      synth.limiter.ratio.value = 4;        // compresion suave — deja respirar
-      synth.limiter.attack.value = 0.01;    // deja pasar transitorios
-      synth.limiter.release.value = 0.25;   // suelta lento — no bombea
-      synth.analyser.connect(synth.limiter);
+      synth.limiter.threshold.value = -8;   // mas protector — atrapa acumulacion de capas
+      synth.limiter.knee.value = 6;         // transicion moderada
+      synth.limiter.ratio.value = 12;       // compresion firme — casi hard limiter
+      synth.limiter.attack.value = 0.003;   // atrapa transitorios rapidos (petardeos)
+      synth.limiter.release.value = 0.15;   // suelta suave — no bombea
+      synth.analyser.connect(synth.safetyHP);
+      synth.safetyHP.connect(synth.limiter);
       synth.limiter.connect(ctx.destination);
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
@@ -1479,7 +1550,22 @@
       synth.d2lfoC.frequency.value = P.d2Rate * 0.65;
       smooth(synth.breathAM.gain, P.breathAMDepth, 0.2);
       smooth(synth.master.gain, P.masterVol * (1 - P.breathAMDepth), 0.3);
-      // Color melodico — regenerar curvas cuando cambian los parametros
+      // Resonancia melodica
+      if (synth.melResPeak) {
+        synth.melResPeak.gain.value = P.melResonance * 12;
+        synth.melResPeak.frequency.value = hz * 3;
+      }
+      // Comb filter melodico
+      if (synth.melCombWet) {
+        smooth(synth.melCombWet.gain, P.melComb, 0.2);
+        smooth(synth.melCombDry.gain, 1, 0.2);
+        synth.melCombDelay.delayTime.value = 1 / (hz * 2);
+      }
+      // Spatial HRTF
+      if (synth.melSpatialWet) {
+        smooth(synth.melSpatialWet.gain, P.melSpatial, 0.2);
+        smooth(synth.melSpatialDry.gain, 1 - P.melSpatial * 0.5, 0.2);
+      }
       // Shimmer melodico — blend dry/chorus
       if (synth.melColorDry) {
         smooth(synth.melColorDry.gain, 1 - P.melColor, 0.2);
@@ -1578,20 +1664,29 @@
       }
     }
 
-    // --- Melodia: celulas melodicas sobre pentatonica ---
-    // C D E G A — pentatonica mayor, ratios justos
-    const MEL_PENTA = [1, 9/8, 5/4, 3/2, 5/3];
+    // --- Melodia: escalas consonantes ---
+    // Escalas compartidas por mel1 y mel2
+    var MEL_SCALES = {
+      'Pentatonica':  [1, 9/8, 5/4, 3/2, 5/3],
+      'Pura':         [1, 5/4, 4/3, 3/2, 2],
+      'Luminosa':     [1, 9/8, 3/2, 5/3, 2],
+      'Profunda':     [1, 4/3, 3/2, 5/3, 2],
+      'Quintas':      [1, 3/2, 2, 3, 4],
+    };
 
-    // Escala extendida: 2 octavas de pentatonica (10 grados)
+    // Escala extendida mel1 (2 octavas, reconstruible)
     var melExtScale = [];
-    (function() {
+    function buildMel1Scale() {
+      melExtScale = [];
+      var base = MEL_SCALES[P.melScale] || MEL_SCALES['Pentatonica'];
+      var octShift = Math.pow(2, P.melOctave);
       for (var oct = 1; oct <= 2; oct *= 2) {
-        for (var d = 0; d < MEL_PENTA.length; d++) {
-          melExtScale.push(MEL_PENTA[d] * oct);
+        for (var d = 0; d < base.length; d++) {
+          melExtScale.push(base[d] * oct * octShift);
         }
       }
-    })();
-    // melExtScale: [1, 1.125, 1.25, 1.5, 1.667, 2, 2.25, 2.5, 3, 3.333]
+    }
+    buildMel1Scale();
 
     // Presets de celulas melodicas — cada preset tiene caracter propio
     // Cada celula = patron de GRADOS pentatonicos desde el grado de inicio
@@ -1882,6 +1977,16 @@
 
         playSingleNote(hz * noteRatio, noteVol, 0);
         mel1LastNoteTime = Date.now();
+        // Mover HRTF a nueva posicion con cada nota
+        if (synth.melPanner3D && P.melSpatial > 0) {
+          synth.melSpatialAngle += 0.8 + Math.random() * 0.9;
+          var r = 1.5 + Math.random();
+          synth.melPanner3D.setPosition(
+            Math.sin(synth.melSpatialAngle) * r,
+            (Math.random() - 0.5) * 0.6,
+            Math.cos(synth.melSpatialAngle) * r
+          );
+        }
 
         // 20%: armonia sutil — solo 5a justa, muy bajo (no emborrona)
         if (Math.random() < 0.20) {
@@ -1918,21 +2023,11 @@
     // Su propio compositor, estilo, timing. Comparte melBus.
     // ============================================================
 
-    // Escalas para Melodia 2 — TODAS consonantes con la pentatonica de mel1
-    // Solo intervalos puros (quintas, cuartas, terceras, octavas) — imposible desafinar
-    var MEL2_SCALES = {
-      'Pentatonica':  [1, 9/8, 5/4, 3/2, 5/3],           // C D E G A — igual que mel1
-      'Pura':         [1, 5/4, 4/3, 3/2, 2],              // solo intervalos puros — campana
-      'Luminosa':     [1, 9/8, 3/2, 5/3, 2],              // sin 3ra — abierta, suspendida
-      'Profunda':     [1, 4/3, 3/2, 5/3, 2],              // sin 2da — grave, solemne
-      'Quintas':      [1, 3/2, 2, 3, 4],                   // quintas apiladas — cristalina
-    };
-
-    // Construir escala extendida para mel2 (2 octavas)
+    // Escala extendida mel2 (2 octavas, reconstruible)
     var mel2ExtScale = [];
     function buildMel2Scale() {
       mel2ExtScale = [];
-      var base = MEL2_SCALES[P.mel2Scale] || MEL2_SCALES['Pentatonica'];
+      var base = MEL_SCALES[P.mel2Scale] || MEL_SCALES['Pentatonica'];
       var octShift = Math.pow(2, P.mel2Octave); // -1→0.5, 0→1, 1→2
       for (var oct = 1; oct <= 2; oct *= 2) {
         for (var d = 0; d < base.length; d++) {
@@ -2567,12 +2662,22 @@ void main(){
         synth.melTimer = setTimeout(playMelodyNote, 500);
       }
     });
-    fMel.add(P, 'melStyle', Object.keys(CELL_PRESETS)).name('Estilo').onChange(v => {
+    fMel.add(P, 'melStyle', Object.keys(CELL_PRESETS)).name('Frases').onChange(v => {
       MELODY_CELLS = CELL_PRESETS[v] || CELL_PRESETS['Contemplativo'];
-      // Reset compositor — la siguiente frase usara el nuevo set
       melMemory.motif = [];
       melMemory.cell = null;
       melMemory.motifAge = 0;
+      melMemory.inPhrase = false;
+    });
+    fMel.add(P, 'melScale', Object.keys(MEL_SCALES)).name('Escala').onChange(v => {
+      buildMel1Scale();
+      melMemory.motif = [];
+      melMemory.cell = null;
+      melMemory.inPhrase = false;
+    });
+    fMel.add(P, 'melOctave', -1, 1, 1).name('Octava').onChange(v => {
+      buildMel1Scale();
+      melMemory.motif = [];
       melMemory.inPhrase = false;
     });
     // Railes melodia: rangos seguros
@@ -2583,6 +2688,9 @@ void main(){
     fMel.add(P, 'melWarm', 0.2, 0.8, 0.01).name('Madera/Cristal');
     // Shimmer — un slider, sin distorsion ni desafine
     fMel.add(P, 'melColor', 0, 0.4, 0.01).name('Shimmer').onChange(updateSynthParams);
+    fMel.add(P, 'melResonance', 0, 1, 0.01).name('Resonancia').onChange(updateSynthParams);
+    fMel.add(P, 'melComb', 0, 0.5, 0.01).name('Comb').onChange(updateSynthParams);
+    fMel.add(P, 'melSpatial', 0, 1, 0.01).name('Espacial 3D').onChange(updateSynthParams);
 
     // --- Melodia 2 ---
     const fMel2 = gui.addFolder('Melodia 2');
@@ -2594,7 +2702,7 @@ void main(){
       mel2Memory.motifAge = 0;
       mel2Memory.inPhrase = false;
     });
-    fMel2.add(P, 'mel2Scale', Object.keys(MEL2_SCALES)).name('Escala').onChange(v => {
+    fMel2.add(P, 'mel2Scale', Object.keys(MEL_SCALES)).name('Escala').onChange(v => {
       buildMel2Scale();
       mel2Memory.motif = [];
       mel2Memory.cell = null;
