@@ -88,9 +88,10 @@
     }
     #sensor-info .val { color: rgba(200,180,255,0.85); }
 
-    #p5-canvas {
+    #p5-canvas, #p5-canvas-container, main, .p5Canvas, #defaultCanvas0 {
       position: fixed; top: 0; left: 0; z-index: 5;
-      pointer-events: none;
+      pointer-events: none !important;
+      touch-action: none !important;
     }
 
     .lil-gui.root {
@@ -98,9 +99,16 @@
       right: 0 !important; margin: 0 !important;
       width: 240px !important;
       touch-action: pan-y !important;
+      pointer-events: auto !important;
+      position: relative !important;
     }
     .lil-gui .controller {
       touch-action: none !important;
+      pointer-events: auto !important;
+    }
+    .lil-gui input, .lil-gui select, .lil-gui .slider {
+      touch-action: none !important;
+      pointer-events: auto !important;
     }
 
     #overlay .doc-link {
@@ -410,6 +418,13 @@
       d2Vol: 0.04,         // volumen del segundo drone (sutil, grano de fondo)
       d2Drift: 18,         // cents de movimiento arriba/abajo
       d2Rate: 0.02,        // velocidad del movimiento (Hz, ~50s ciclo)
+      // Capas del cuenco — multiplicadores manuales (1.0 = normal)
+      actorEarth: 1.0,
+      actorMystery: 1.0,
+      actorBody: 1.0,
+      actorHeart: 1.0,
+      actorShimmer: 1.0,
+      shimmerOpen: 0.5,     // apertura del filtro shimmer (0=2kHz, 1=8kHz)
       // Visual
       vizGlow: 0.6,
       vizReact: 0.3,       // reactividad al audio (0=estatico, 1=muy reactivo)
@@ -418,7 +433,7 @@
     // Presets — solo CRISTAL (referencia: example17, cuenco cantante puro)
     const PRESETS = {
       // CRISTAL — cuenco cantante puro. Solo armonicos pares, transparente como cristal.
-      cristal:{ freqKey:'432 Univ.',  fmRatio:1, fmIndex:0.0, subVol:0.35, subSubVol:0.08, subDetune:0.5, subSubDetune:0.3, fifthVol:0.4,  padVol:0.01, pad2Vol:0.01, padDetune:0.8, drift:0.0, noiseVol:0.0, modalVol:0.75, modalStretch:1.0, modalBright:0.35, modalAMDepth:0.95, modalAMRate:0.04, modalDecay:0.35, texVol:0.018, breathAMDepth:0.0, reverbMix:0.60, masterVol:0.45, melVol:0.22, melInterval:5, melDecay:10, melBell:0.03, melWarm:0.5, melOctRange:2.5, warmth:0.78, d2Vol:0.04, d2Drift:18, d2Rate:0.02, melColor:0.15 },
+      cristal:{ freqKey:'432 Univ.',  fmRatio:1, fmIndex:0.0, subVol:0.35, subSubVol:0.08, subDetune:0.5, subSubDetune:0.3, fifthVol:0.4,  padVol:0.01, pad2Vol:0.01, padDetune:0.8, drift:0.0, noiseVol:0.0, modalVol:0.75, modalStretch:1.0, modalBright:0.35, modalAMDepth:0.95, modalAMRate:0.04, modalDecay:0.35, texVol:0.018, breathAMDepth:0.0, reverbMix:0.60, masterVol:0.45, melVol:0.22, melInterval:5, melDecay:10, melBell:0.03, melWarm:0.5, melOctRange:2.5, warmth:0.78, d2Vol:0.04, d2Drift:18, d2Rate:0.02, melColor:0.15, actorEarth:1.0, actorMystery:1.0, actorBody:1.0, actorHeart:1.0, actorShimmer:1.0, shimmerOpen:0.5 },
     };
 
     // --- Estado sensor ---
@@ -1718,12 +1733,18 @@
         var t = synth.ctx.currentTime;
         var fadeTC = 5 + Math.random() * 5; // 5-10s transiciones suaves
 
-        // Aplicar actores de esta etapa
+        // Aplicar actores de esta etapa — multiplicados por sliders manuales
+        var actorMultipliers = {
+          earth: P.actorEarth, mystery: P.actorMystery, body: P.actorBody,
+          heart: P.actorHeart, shimmer: P.actorShimmer
+        };
         Object.keys(actorDefs).forEach(function(actorName) {
           var actor = actorDefs[actorName];
           var target = step.actors[actorName] || 0;
           // Variacion humana sutil: ±15%
           target *= (0.85 + Math.random() * 0.30);
+          // Multiplicador manual del usuario
+          target *= (actorMultipliers[actorName] || 1.0);
 
           actor.indices.forEach(function(idx) {
             synth.modeDirectorGains[idx].gain.setTargetAtTime(target, t, fadeTC);
@@ -1920,6 +1941,31 @@
             src.playbackRate.setTargetAtTime(clampedRate, synth.ctx.currentTime, 0.3);
           });
         }
+      }
+      // Capas del cuenco — aplicar multiplicadores inmediatamente
+      if (synth.modeDirectorGains && synth.director && synth.director.actors) {
+        var actorMultipliers = {
+          earth: P.actorEarth, mystery: P.actorMystery, body: P.actorBody,
+          heart: P.actorHeart, shimmer: P.actorShimmer
+        };
+        var step = JOURNEY[Math.max(0, synth.director.journeyIdx - 1)] || JOURNEY[0];
+        Object.keys(synth.director.actors).forEach(function(actorName) {
+          var actor = synth.director.actors[actorName];
+          var base = step.actors[actorName] || 0;
+          var target = base * (actorMultipliers[actorName] || 1.0);
+          actor.indices.forEach(function(idx) {
+            smooth(synth.modeDirectorGains[idx].gain, target, 0.3);
+          });
+        });
+      }
+      // Shimmer filter — apertura controlable
+      if (synth.modalShimmerFilter) {
+        var shimmerFreq = 2000 + P.shimmerOpen * 6000; // 2kHz a 8kHz
+        smooth(synth.modalShimmerFilter.frequency, shimmerFreq, 0.3);
+      }
+      if (synth.modalShimmerGain) {
+        // Mas abierto = mas ganancia (0.25 a 0.7)
+        smooth(synth.modalShimmerGain.gain, 0.25 + P.shimmerOpen * 0.45, 0.3);
       }
       // Textural noise layer
       if (synth.texGain) {
@@ -3077,7 +3123,30 @@ void main(){
       p.windowResized = () => p.resizeCanvas(window.innerWidth, window.innerHeight);
     };
 
-    new p5(vizSketch);
+    var p5Viz = new p5(vizSketch);
+    // Neutralizar el wrapper que p5 crea Y el canvas — sin esto captura eventos touch/mouse
+    var p5Canvas = document.getElementById('p5-canvas');
+    if (p5Canvas) {
+      // Desactivar eventos en el canvas
+      p5Canvas.style.pointerEvents = 'none';
+      p5Canvas.style.touchAction = 'none';
+      // Neutralizar el wrapper padre (p5 crea <main> o <div>)
+      var wrapper = p5Canvas.parentElement;
+      if (wrapper && wrapper !== document.body) {
+        wrapper.style.pointerEvents = 'none';
+        wrapper.style.touchAction = 'none';
+        wrapper.style.position = 'fixed';
+        wrapper.style.top = '0';
+        wrapper.style.left = '0';
+        wrapper.style.width = '100%';
+        wrapper.style.height = '100%';
+        wrapper.style.zIndex = '5';
+      }
+      // Eliminar listeners de touch/mouse que p5 registra en el canvas
+      ['touchstart', 'touchmove', 'touchend', 'mousedown', 'mousemove', 'mouseup'].forEach(function(evt) {
+        p5Canvas.addEventListener(evt, function(e) { e.stopPropagation(); }, { passive: true });
+      });
+    }
   </script>
 
   <script>
@@ -3106,6 +3175,15 @@ void main(){
     fSynth.add(P, 'subVol', 0.15, 0.55, 0.01).name('Profundidad').onChange(updateSynthParams);
     fSynth.add(P, 'fifthVol', 0.15, 0.6, 0.01).name('Apertura').onChange(updateSynthParams);
     fSynth.add(P, 'modalVol', 0.4, 0.95, 0.01).name('Cuenco').onChange(updateSynthParams);
+    // --- Capas del Cuenco ---
+    const fLayers = gui.addFolder('Capas del Cuenco');
+    fLayers.add(P, 'actorEarth', 0, 3, 0.05).name('Earth (base)').onChange(updateSynthParams);
+    fLayers.add(P, 'actorMystery', 0, 3, 0.05).name('Mystery (tibetano)').onChange(updateSynthParams);
+    fLayers.add(P, 'actorBody', 0, 3, 0.05).name('Body (cuerpo)').onChange(updateSynthParams);
+    fLayers.add(P, 'actorHeart', 0, 3, 0.05).name('Heart (canto)').onChange(updateSynthParams);
+    fLayers.add(P, 'actorShimmer', 0, 3, 0.05).name('Shimmer (brillo)').onChange(updateSynthParams);
+    fLayers.add(P, 'shimmerOpen', 0, 1, 0.01).name('Apertura brillo').onChange(updateSynthParams);
+
     // --- Atmosfera ---
     const fAtm = gui.addFolder('Atmósfera');
     fAtm.add(P, 'texVol', 0, 0.15, 0.001).name('Volumen').onChange(updateSynthParams);
