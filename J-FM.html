@@ -786,34 +786,44 @@
       ];
 
       synth.modes = [];           // osciladores
-      synth.modeAMSources = [];   // fuentes de ruido para AM
       synth.modeGains = [];       // gains individuales
       synth.modeAMScales = [];    // escalado de AM
       synth.modeDesignRates = [];  // rates de AM originales (para escalar con modalAMRate)
       synth.modePanners = [];     // StereoPanner por modo (campo estereo vivo)
       synth.modeDirectorGains = []; // DIRECTOR: control de presencia (0=dormido, 1=activo)
-      synth.modePanDriftSrcs = [];// fuentes de ruido para drift del pan
       synth.modeRatios = [];      // ratios originales (sin stretch)
       synth.modeBaseGains = [];   // gains base del analisis
-      synth.modeVolatilities = []; // volatilidad de cada modo
-      synth.modePanBases = [];    // posicion estereo base de cada modo
+      synth.modeVolatilities = [];
+      synth.modePanBases = [];
 
       synth.modalMaster = ctx.createGain();
       synth.modalMaster.gain.value = P.modalVol;
 
+      // === OPTIMIZACION CPU: 4 buffers compartidos en vez de 28 individuales ===
+      // Antes: 14 AM + 14 pan drift = 28 BufferSources → ahora 3 AM + 1 pan = 4
+      // Ahorro: 24 nodos menos = mucho menos CPU en movil
+      var sharedAMBase = ctx.createBufferSource();    // ratio<3: olas lentas 25-50s
+      sharedAMBase.buffer = createSlowRandomBuffer(ctx, 28, 30);
+      sharedAMBase.loop = true;
+      var sharedAMMid = ctx.createBufferSource();     // ratio<8: pulso 7-16s
+      sharedAMMid.buffer = createSlowRandomBuffer(ctx, 18, 10);
+      sharedAMMid.loop = true;
+      var sharedAMHi = ctx.createBufferSource();      // ratio>=8: chispas 2-7s
+      sharedAMHi.buffer = createSlowRandomBuffer(ctx, 10, 3);
+      sharedAMHi.loop = true;
+      var sharedPanDrift = ctx.createBufferSource();   // pan drift para todos
+      sharedPanDrift.buffer = createSlowRandomBuffer(ctx, 20, 8);
+      sharedPanDrift.loop = true;
+      synth.sharedAMSources = [sharedAMBase, sharedAMMid, sharedAMHi];
+      synth.sharedPanDrift = sharedPanDrift;
+
       BOWL_MODES.forEach(function(def, idx) {
         var ratio = def[0], baseGain = def[1], volatility = def[2], panBase = def[3];
 
-        // Aplicar stretch: ratio^stretch — 1.0=real, >1=mas inharmonico
         var stretchedRatio = Math.pow(ratio, P.modalStretch);
-
-        // Aplicar brightness: atenuar modos altos segun modalBright
         var brightScale = Math.pow(P.modalBright * 2, Math.log2(ratio || 1));
         brightScale = Math.min(brightScale, 2.0);
-
-        // Aplicar decay: modos altos se atenuan mas
         var decayScale = Math.pow(1 - P.modalDecay, Math.log2(ratio || 1));
-
         var finalGain = baseGain * brightScale * decayScale;
 
         var osc = ctx.createOscillator();
@@ -823,32 +833,17 @@
         var gain = ctx.createGain();
         gain.gain.value = finalGain;
 
-        // === STEREO PANNING — cada modo en su lugar del espacio ===
-        // El cuenco real tiene pan std=0.17 y ancho=0.25
-        // Cada modo tiene una posicion base + drift lento desde ruido
+        // Stereo panning + drift compartido
         var panner = ctx.createStereoPanner();
         panner.pan.value = panBase;
-
-        // Pan drift: buffer pre-suavizado modula la posicion estereo
-        // Modos altos se mueven mas (volatiles en el espacio tambien)
         var panDriftAmt = 0.40 + volatility * 0.50;
-        var panCycleSec = 1.0 / (0.08 + idx * 0.01);
-        var panDriftSrc = ctx.createBufferSource();
-        panDriftSrc.buffer = createSlowRandomBuffer(ctx, 8 + idx * 1.5, panCycleSec);
-        panDriftSrc.loop = true;
         var panDriftScale = ctx.createGain();
         panDriftScale.gain.value = panDriftAmt;
-        panDriftSrc.connect(panDriftScale);
+        sharedPanDrift.connect(panDriftScale);
         panDriftScale.connect(panner.pan);
 
-        // AM independiente — cada modo "vive" solo
-        // AHORA FUNCIONA: buffer pre-suavizado a amplitud completa [-1, +1]
-        // Antes: noise→biquad LP a 0.04Hz daba amplitud ~0.001 = cero modulacion
+        // AM desde buffer compartido por capa temporal
         var amDepth = P.modalAMDepth * (0.5 + volatility * 0.5);
-        // 3 CAPAS TEMPORALES (musica, no muro):
-        //   base (ratio<3):  lenta = olas de 25-50s
-        //   media (ratio<8): moderada = pulso de 7-16s
-        //   shimmer (ratio>=8): rapida = chispas de 2-7s
         var amRate;
         if (ratio < 3) {
           amRate = 0.02 + volatility * 0.02;
@@ -857,35 +852,26 @@
         } else {
           amRate = 0.15 + volatility * 0.35;
         }
-        var cycleSec = 1.0 / amRate;
-        var noiseDur = Math.min(30, Math.max(cycleSec * 2.5, 6 + idx)); // 2.5 ciclos, max 30s
-        var amSrc = ctx.createBufferSource();
-        amSrc.buffer = createSlowRandomBuffer(ctx, noiseDur, cycleSec);
-        amSrc.loop = true;
+        var amSrc = ratio < 3 ? sharedAMBase : (ratio < 8 ? sharedAMMid : sharedAMHi);
         var amScale = ctx.createGain();
         amScale.gain.value = finalGain * amDepth;
         amSrc.connect(amScale);
         amScale.connect(gain.gain);
 
-        // DIRECTOR gain — controla si este modo esta "en escena" o dormido
-        // Separado del gain natural + AM para no interferir
         var dirGain = ctx.createGain();
-        dirGain.gain.value = 0; // EMPIEZA DORMIDO — el Director lo despierta
+        dirGain.gain.value = 0;
 
-        // Cadena: osc → gain(+AM) → dirGain(Director) → panner → modalMaster
         osc.connect(gain);
         gain.connect(dirGain);
         dirGain.connect(panner);
         panner.connect(synth.modalMaster);
 
         synth.modes.push(osc);
-        synth.modeAMSources.push(amSrc);
         synth.modeGains.push(gain);
         synth.modeDirectorGains.push(dirGain);
         synth.modeAMScales.push(amScale);
         synth.modeDesignRates.push(amRate);
         synth.modePanners.push(panner);
-        synth.modePanDriftSrcs.push(panDriftSrc);
         synth.modeRatios.push(ratio);
         synth.modeBaseGains.push(baseGain);
         synth.modeVolatilities.push(volatility);
@@ -1217,30 +1203,21 @@
       synth.melSpatialDry.connect(synth.analyser);
       synth.melSpatialWet.connect(synth.analyser);
 
-      // Highpass de seguridad — corta sub-graves que altavoces pequeños no pueden reproducir
-      // En auriculares es inaudible (<60Hz casi no se oye, se siente)
-      // En móvil evita que el cono se sature mecánicamente
-      synth.safetyHP = ctx.createBiquadFilter();
-      synth.safetyHP.type = 'highpass';
-      synth.safetyHP.frequency.value = 55;  // corta solo infra-graves extremos
-      synth.safetyHP.Q.value = 0.5;         // pendiente suave — no colorea
-
-      // Limiter — protege altavoces y evita distorsion
+      // Limiter — ligero, solo emergencias (menos CPU que compresion agresiva)
       synth.limiter = ctx.createDynamicsCompressor();
-      synth.limiter.threshold.value = -8;   // mas protector — atrapa acumulacion de capas
-      synth.limiter.knee.value = 6;         // transicion moderada
-      synth.limiter.ratio.value = 12;       // compresion firme — casi hard limiter
-      synth.limiter.attack.value = 0.003;   // atrapa transitorios rapidos (petardeos)
-      synth.limiter.release.value = 0.15;   // suelta suave — no bombea
-      synth.analyser.connect(synth.safetyHP);
-      synth.safetyHP.connect(synth.limiter);
+      synth.limiter.threshold.value = -1;   // solo picos extremos
+      synth.limiter.knee.value = 12;        // transicion muy suave
+      synth.limiter.ratio.value = 4;        // compresion minima
+      synth.limiter.attack.value = 0.01;
+      synth.limiter.release.value = 0.25;
+      synth.analyser.connect(synth.limiter);
       synth.limiter.connect(ctx.destination);
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
 
       // Start all oscillators + choir + AM noise sources
-      [synth.carrier, synth.mod, synth.sub, synth.subPad, synth.subSub, synth.subSubPad, synth.fifth, synth.pad, synth.pad2, synth.d2oscA, synth.d2oscB, synth.d2oscC, synth.d2lfoA, synth.d2lfoB, synth.d2lfoC, synth.d2amSrc, synth.breathLFO, synth.driftNoise1, synth.driftNoise2, synth.driftNoise3, synth.noise, synth.subAMSrc, synth.ssAMSrc, synth.filterDriftSrc, synth.texNoise, synth.texAMSrc]
-        .concat(synth.modes).concat(synth.modeAMSources).concat(synth.modePanDriftSrcs)
+      [synth.carrier, synth.mod, synth.sub, synth.subPad, synth.subSub, synth.subSubPad, synth.fifth, synth.pad, synth.pad2, synth.d2oscA, synth.d2oscB, synth.d2oscC, synth.d2lfoA, synth.d2lfoB, synth.d2lfoC, synth.d2amSrc, synth.breathLFO, synth.driftNoise1, synth.driftNoise2, synth.driftNoise3, synth.noise, synth.subAMSrc, synth.ssAMSrc, synth.filterDriftSrc, synth.texNoise, synth.texAMSrc, synth.sharedPanDrift]
+        .concat(synth.modes).concat(synth.sharedAMSources)
         .forEach(o => o.start());
 
       // Fade in suave
@@ -1593,19 +1570,19 @@
             smooth(synth.modeAMScales[i].gain, finalGain * amDepth, 0.5);
           }
         });
-        // Actualizar frecuencias y velocidad AM
+        // Actualizar frecuencias
         synth.modes.forEach(function(osc, i) {
           var stretchedRatio = Math.pow(synth.modeRatios[i], P.modalStretch);
           smooth(osc.frequency, hz * stretchedRatio, 0.3);
-          // AM rate: escalar velocidad de reproduccion del buffer pre-suavizado
-          // modalAMRate=0.05 (default) = velocidad normal. Mayor = mas rapido.
-          if (synth.modeAMSources[i] && synth.modeDesignRates[i]) {
-            var scale = P.modalAMRate / 0.05;
-            synth.modeAMSources[i].playbackRate.setTargetAtTime(
-              Math.max(0.1, Math.min(5, scale)), synth.ctx.currentTime, 0.3
-            );
-          }
         });
+        // AM rate: escalar velocidad de los 3 buffers compartidos
+        if (synth.sharedAMSources) {
+          var scale = P.modalAMRate / 0.05;
+          var clampedRate = Math.max(0.1, Math.min(5, scale));
+          synth.sharedAMSources.forEach(function(src) {
+            src.playbackRate.setTargetAtTime(clampedRate, synth.ctx.currentTime, 0.3);
+          });
+        }
       }
       // Textural noise layer
       if (synth.texGain) {
