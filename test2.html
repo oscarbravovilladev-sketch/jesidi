@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MedMind — Test CPU Audio</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #111; color: #ccc; font-family: monospace; padding: 16px; font-size: 14px; }
+h1 { font-size: 18px; color: #fff; margin-bottom: 8px; }
+.info { color: #888; margin-bottom: 16px; font-size: 12px; }
+.meter { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.meter-bar { width: 200px; height: 16px; background: #222; border-radius: 4px; overflow: hidden; }
+.meter-fill { height: 100%; background: #4a4; transition: width 0.3s; }
+.meter-fill.warn { background: #a84; }
+.meter-fill.bad { background: #a44; }
+.meter-label { font-size: 13px; min-width: 80px; }
+#start-btn { padding: 12px 32px; font-size: 16px; background: #333; color: #fff; border: 1px solid #555;
+  border-radius: 8px; cursor: pointer; margin-bottom: 16px; }
+#start-btn:hover { background: #444; }
+.layers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+@media (max-width: 600px) { .layers { grid-template-columns: 1fr; } }
+.layer { background: #1a1a1a; border: 1px solid #333; border-radius: 6px; padding: 10px; }
+.layer.active { border-color: #4a4; }
+.layer.active .layer-name { color: #6c6; }
+.layer-name { font-size: 13px; font-weight: bold; margin-bottom: 4px; }
+.layer-detail { font-size: 11px; color: #666; }
+.layer label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.layer input[type=checkbox] { width: 18px; height: 18px; }
+.section { margin-top: 16px; padding-top: 12px; border-top: 1px solid #333; }
+.section h2 { font-size: 14px; color: #aaa; margin-bottom: 8px; }
+#log { background: #0a0a0a; padding: 8px; border-radius: 4px; height: 120px; overflow-y: auto;
+  font-size: 11px; color: #888; margin-top: 12px; }
+</style>
+</head>
+<body>
+
+<h1>MedMind — Test CPU Audio</h1>
+<p class="info">Activa/desactiva capas para encontrar que causa los petardeos.<br>
+Observa el medidor de CPU — si sube a rojo, el navegador no da abasto.</p>
+
+<button id="start-btn">INICIAR AUDIO</button>
+
+<div class="meter">
+  <span class="meter-label">CPU Audio:</span>
+  <div class="meter-bar"><div class="meter-fill" id="cpu-bar" style="width:0%"></div></div>
+  <span id="cpu-val">--</span>
+</div>
+<div class="meter">
+  <span class="meter-label">Nodos:</span>
+  <span id="node-count">--</span>
+</div>
+
+<div class="layers" id="layers"></div>
+
+<div class="section">
+  <h2>Shader WebGL</h2>
+  <div class="layer" id="shader-layer">
+    <label><input type="checkbox" id="chk-shader" checked>
+      <div><div class="layer-name">Visual (p5.js shader)</div>
+      <div class="layer-detail">Canvas WebGL + 32 organismos + FFT cada frame</div></div>
+    </label>
+    <div style="margin-top:6px; font-size:11px; color:#666;">
+      FPS: <select id="fps-select" style="background:#222;color:#ccc;border:1px solid #444;padding:2px;">
+        <option value="30">30</option>
+        <option value="20">20</option>
+        <option value="15">15</option>
+        <option value="10">10</option>
+        <option value="5">5</option>
+        <option value="0">OFF</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div id="log"></div>
+
+<canvas id="viz" width="200" height="100" style="position:fixed;bottom:0;right:0;opacity:0.5;"></canvas>
+
+<script>
+// --- Utilidades ---
+function createSlowRandomBuffer(ctx, durSec, cycleSec) {
+  var sr = ctx.sampleRate;
+  var len = Math.round(sr * durSec);
+  var buf = ctx.createBuffer(1, len, sr);
+  var d = buf.getChannelData(0);
+  var samplesPerCycle = Math.round(sr * cycleSec);
+  var numKeys = Math.ceil(len / samplesPerCycle) + 2;
+  var keys = [];
+  for (var k = 0; k < numKeys; k++) keys.push(Math.random() * 2 - 1);
+  for (var i = 0; i < len; i++) {
+    var pos = i / samplesPerCycle;
+    var idx = Math.floor(pos);
+    var frac = pos - idx;
+    var smooth = frac * frac * (3 - 2 * frac);
+    d[i] = keys[idx] * (1 - smooth) + keys[idx + 1] * smooth;
+  }
+  return buf;
+}
+
+var ctx = null;
+var nodes = {};
+var activeCount = 0;
+var hz = 216; // 432/2 para test
+
+// --- Definicion de capas ---
+var LAYERS = [
+  { id: 'carrier', name: 'Carrier (triangle)', detail: '1 osc triangle', nodes: 1,
+    create: function() {
+      var o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
+      var g = ctx.createGain(); g.gain.value = 0.12;
+      o.connect(g); g.connect(nodes.master);
+      return { start: [o], stop: [o], gain: g };
+    }},
+  { id: 'sub', name: 'Sub (-1 oct)', detail: '1 osc triangle + AM buffer', nodes: 3,
+    create: function() {
+      var o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz/2;
+      var g = ctx.createGain(); g.gain.value = 0.08;
+      var am = ctx.createBufferSource(); am.buffer = createSlowRandomBuffer(ctx, 20, 11); am.loop = true;
+      var amG = ctx.createGain(); amG.gain.value = 0.03;
+      am.connect(amG); amG.connect(g.gain);
+      o.connect(g); g.connect(nodes.master);
+      return { start: [o, am], stop: [o], gain: g };
+    }},
+  { id: 'subsub', name: 'Sub-sub (-2 oct)', detail: '1 osc triangle + AM buffer', nodes: 3,
+    create: function() {
+      var o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz/4;
+      var g = ctx.createGain(); g.gain.value = 0.04;
+      var am = ctx.createBufferSource(); am.buffer = createSlowRandomBuffer(ctx, 18, 14); am.loop = true;
+      var amG = ctx.createGain(); amG.gain.value = 0.02;
+      am.connect(amG); amG.connect(g.gain);
+      o.connect(g); g.connect(nodes.master);
+      return { start: [o, am], stop: [o], gain: g };
+    }},
+  { id: 'fifth', name: 'Quinta (x1.5)', detail: '1 osc triangle', nodes: 1,
+    create: function() {
+      var o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz*1.5;
+      var g = ctx.createGain(); g.gain.value = 0.06;
+      o.connect(g); g.connect(nodes.master);
+      return { start: [o], stop: [o], gain: g };
+    }},
+  { id: 'pads', name: 'Pads (beating)', detail: '2 osc seno detuned', nodes: 2,
+    create: function() {
+      var o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = hz; o1.detune.value = 7;
+      var o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = hz; o2.detune.value = -7;
+      var g = ctx.createGain(); g.gain.value = 0.04;
+      o1.connect(g); o2.connect(g); g.connect(nodes.master);
+      return { start: [o1, o2], stop: [o1, o2], gain: g };
+    }},
+  { id: 'marea', name: 'Marea (drone 2)', detail: '3 osc + 3 LFOs + AM = 7 nodos', nodes: 7,
+    create: function() {
+      var oscA = ctx.createOscillator(); oscA.type = 'sine'; oscA.frequency.value = hz;
+      var oscB = ctx.createOscillator(); oscB.type = 'sine'; oscB.frequency.value = hz*1.5;
+      var oscC = ctx.createOscillator(); oscC.type = 'sine'; oscC.frequency.value = hz/2;
+      var lfoA = ctx.createOscillator(); lfoA.type = 'sine'; lfoA.frequency.value = 0.02*0.9;
+      var lfoB = ctx.createOscillator(); lfoB.type = 'sine'; lfoB.frequency.value = 0.02*1.25;
+      var lfoC = ctx.createOscillator(); lfoC.type = 'sine'; lfoC.frequency.value = 0.02*0.65;
+      var gA = ctx.createGain(); gA.gain.value = 0.04;
+      var gB = ctx.createGain(); gB.gain.value = 0.025;
+      var gC = ctx.createGain(); gC.gain.value = 0.03;
+      var driftA = ctx.createGain(); driftA.gain.value = hz*0.01;
+      var driftB = ctx.createGain(); driftB.gain.value = hz*1.5*0.01;
+      var driftC = ctx.createGain(); driftC.gain.value = hz/2*0.01;
+      lfoA.connect(driftA); driftA.connect(oscA.frequency);
+      lfoB.connect(driftB); driftB.connect(oscB.frequency);
+      lfoC.connect(driftC); driftC.connect(oscC.frequency);
+      oscA.connect(gA); oscB.connect(gB); oscC.connect(gC);
+      var am = ctx.createBufferSource(); am.buffer = createSlowRandomBuffer(ctx, 22, 12); am.loop = true;
+      var bus = ctx.createGain(); bus.gain.value = 1;
+      var amG = ctx.createGain(); amG.gain.value = 0.5;
+      am.connect(amG); amG.connect(bus.gain);
+      gA.connect(bus); gB.connect(bus); gC.connect(bus);
+      bus.connect(nodes.master);
+      return { start: [oscA, oscB, oscC, lfoA, lfoB, lfoC, am], stop: [oscA, oscB, oscC], gain: bus };
+    }},
+  { id: 'modes7', name: 'Modos EARTH (7)', detail: '7 osc seno (fundamental+beating+oct)', nodes: 7,
+    create: function() {
+      var ratios = [1.0, 1.003, 2.0, 1.659, 1.753, 1.891, 2.635];
+      var gains =  [0.45, 0.40, 0.06, 0.0025, 0.002, 0.0015, 0.04];
+      var oscs = []; var g = ctx.createGain(); g.gain.value = 0.5;
+      for (var i = 0; i < ratios.length; i++) {
+        var o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz * ratios[i];
+        var og = ctx.createGain(); og.gain.value = gains[i];
+        o.connect(og); og.connect(g); oscs.push(o);
+      }
+      g.connect(nodes.master);
+      return { start: oscs, stop: oscs, gain: g };
+    }},
+  { id: 'modes7b', name: 'Modos BODY+HI (7)', detail: '7 osc seno (body+heart+shimmer)', nodes: 7,
+    create: function() {
+      var ratios = [2.665, 4.91, 4.95, 7.76, 7.82, 11.15, 11.23];
+      var gains =  [0.007, 0.012, 0.0025, 0.005, 0.001, 0.0015, 0.0003];
+      var oscs = []; var g = ctx.createGain(); g.gain.value = 0.5;
+      for (var i = 0; i < ratios.length; i++) {
+        var o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz * ratios[i];
+        var og = ctx.createGain(); og.gain.value = gains[i];
+        o.connect(og); og.connect(g); oscs.push(o);
+      }
+      g.connect(nodes.master);
+      return { start: oscs, stop: oscs, gain: g };
+    }},
+  { id: 'modeAM', name: 'AM compartido (3 buf)', detail: '3 BufferSources para AM de modos', nodes: 3,
+    create: function() {
+      var s1 = ctx.createBufferSource(); s1.buffer = createSlowRandomBuffer(ctx, 28, 30); s1.loop = true;
+      var s2 = ctx.createBufferSource(); s2.buffer = createSlowRandomBuffer(ctx, 18, 10); s2.loop = true;
+      var s3 = ctx.createBufferSource(); s3.buffer = createSlowRandomBuffer(ctx, 10, 3); s3.loop = true;
+      // conectar a un gain dummy para que procesen
+      var g = ctx.createGain(); g.gain.value = 0.001;
+      s1.connect(g); s2.connect(g); s3.connect(g); g.connect(nodes.master);
+      return { start: [s1, s2, s3], stop: [], gain: g };
+    }},
+  { id: 'drift', name: 'Drift noise (3 buf+LP)', detail: '3 BufferSources + 3 BiquadFilters', nodes: 6,
+    create: function() {
+      function mkDrift(cutoff) {
+        var len = ctx.sampleRate * 4;
+        var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        var d = buf.getChannelData(0);
+        for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        var src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = cutoff; lp.Q.value = 0.5;
+        src.connect(lp);
+        return { src: src, out: lp };
+      }
+      var d1 = mkDrift(2), d2 = mkDrift(1.5), d3 = mkDrift(0.8);
+      var g = ctx.createGain(); g.gain.value = 0.001;
+      d1.out.connect(g); d2.out.connect(g); d3.out.connect(g); g.connect(nodes.master);
+      return { start: [d1.src, d2.src, d3.src], stop: [], gain: g };
+    }},
+  { id: 'noise', name: 'Noise layer (aire)', detail: '1 BufferSource + LP filter', nodes: 2,
+    create: function() {
+      var len = ctx.sampleRate * 2;
+      var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      var src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 250; lp.Q.value = 0.5;
+      var g = ctx.createGain(); g.gain.value = 0.015;
+      src.connect(lp); lp.connect(g); g.connect(nodes.master);
+      return { start: [src], stop: [], gain: g };
+    }},
+  { id: 'texture', name: 'Atmosfera (brown noise)', detail: '1 BufferSource stereo + LP + AM', nodes: 3,
+    create: function() {
+      var len = ctx.sampleRate * 4;
+      var buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (var ch = 0; ch < 2; ch++) {
+        var d = buf.getChannelData(ch); var last = 0;
+        for (var i = 0; i < len; i++) { last = (last + 0.02 * (Math.random()*2-1))/1.02; d[i] = last*3.5; }
+      }
+      var src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 180; lp.Q.value = 0.5;
+      var g = ctx.createGain(); g.gain.value = 0.018;
+      var amSrc = ctx.createBufferSource(); amSrc.buffer = createSlowRandomBuffer(ctx, 25, 15); amSrc.loop = true;
+      var amG = ctx.createGain(); amG.gain.value = 0.008;
+      amSrc.connect(amG); amG.connect(g.gain);
+      src.connect(lp); lp.connect(g); g.connect(nodes.master);
+      return { start: [src, amSrc], stop: [], gain: g };
+    }},
+  { id: 'reverb', name: 'Reverb (convolver)', detail: 'ConvolverNode + IR generado', nodes: 1,
+    create: function() {
+      var revLen = Math.round(ctx.sampleRate * 6);
+      var revBuf = ctx.createBuffer(2, revLen, ctx.sampleRate);
+      for (var ch = 0; ch < 2; ch++) {
+        var d = revBuf.getChannelData(ch);
+        for (var i = 0; i < revLen; i++) d[i] = (Math.random()*2-1) * Math.exp(-3*i/revLen);
+      }
+      var rev = ctx.createConvolver(); rev.buffer = revBuf;
+      var wet = ctx.createGain(); wet.gain.value = 0.5;
+      nodes.master.connect(wet); wet.connect(rev);
+      var g = ctx.createGain(); g.gain.value = 0.6;
+      rev.connect(g); g.connect(nodes.limiter);
+      return { start: [], stop: [], gain: g, extra: [rev, wet] };
+    }},
+  { id: 'melody', name: 'Melodia (notas + delay)', detail: 'Notas periodicas + delay 550ms + LP', nodes: 4,
+    create: function() {
+      var bus = ctx.createGain(); bus.gain.value = 0.22;
+      var del = ctx.createDelay(1); del.delayTime.value = 0.55;
+      var fb = ctx.createGain(); fb.gain.value = 0.3;
+      var dlp = ctx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 1600;
+      bus.connect(del); del.connect(dlp); dlp.connect(fb); fb.connect(del);
+      del.connect(bus);
+      bus.connect(nodes.master);
+      // nota periodica
+      var timer = setInterval(function() {
+        if (!ctx || ctx.state !== 'running') return;
+        var scale = [1, 9/8, 5/4, 3/2, 5/3];
+        var note = hz * scale[Math.floor(Math.random()*scale.length)] * (Math.random() > 0.5 ? 2 : 1);
+        var o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = note;
+        var eg = ctx.createGain(); eg.gain.value = 0;
+        o.connect(eg); eg.connect(bus);
+        o.start();
+        var t = ctx.currentTime;
+        eg.gain.setValueAtTime(0, t);
+        eg.gain.linearRampToValueAtTime(0.3, t + 0.05);
+        eg.gain.exponentialRampToValueAtTime(0.001, t + 4);
+        o.stop(t + 4.1);
+      }, 3000);
+      return { start: [], stop: [], gain: bus, timer: timer };
+    }},
+  { id: 'melFX', name: 'Melodia FX (comb+res+HRTF)', detail: 'Comb filter + peaking EQ + PannerNode HRTF', nodes: 4,
+    create: function() {
+      var peak = ctx.createBiquadFilter(); peak.type = 'peaking'; peak.frequency.value = hz*3;
+      peak.Q.value = 8; peak.gain.value = 6;
+      var comb = ctx.createDelay(0.05); comb.delayTime.value = 1/(hz*2);
+      var combFB = ctx.createGain(); combFB.gain.value = 0.7;
+      comb.connect(combFB); combFB.connect(comb);
+      var pan = ctx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'inverse';
+      var g = ctx.createGain(); g.gain.value = 0.1;
+      // simple chain through the effects
+      nodes.master.connect(peak); peak.connect(comb); comb.connect(pan); pan.connect(g);
+      g.connect(nodes.limiter);
+      return { start: [], stop: [], gain: g, extra: [peak, comb, combFB, pan] };
+    }},
+];
+
+// --- UI ---
+var layerContainer = document.getElementById('layers');
+var layerInstances = {};
+
+LAYERS.forEach(function(layer) {
+  var div = document.createElement('div');
+  div.className = 'layer';
+  div.id = 'layer-' + layer.id;
+  div.innerHTML = '<label><input type="checkbox" id="chk-' + layer.id + '" checked>' +
+    '<div><div class="layer-name">' + layer.name + '</div>' +
+    '<div class="layer-detail">' + layer.detail + ' (' + layer.nodes + ' nodos)</div></div></label>';
+  layerContainer.appendChild(div);
+});
+
+function log(msg) {
+  var el = document.getElementById('log');
+  var line = document.createElement('div');
+  line.textContent = new Date().toLocaleTimeString() + ' — ' + msg;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+// --- Audio ---
+document.getElementById('start-btn').addEventListener('click', function() {
+  if (ctx) { ctx.close(); ctx = null; nodes = {}; layerInstances = {}; this.textContent = 'INICIAR AUDIO'; log('Audio detenido'); return; }
+
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+  if (ctx.state === 'suspended') ctx.resume();
+
+  nodes.master = ctx.createGain();
+  nodes.master.gain.value = 0.4;
+  nodes.limiter = ctx.createDynamicsCompressor();
+  nodes.limiter.threshold.value = -1;
+  nodes.limiter.knee.value = 12;
+  nodes.limiter.ratio.value = 4;
+  nodes.master.connect(nodes.limiter);
+  nodes.limiter.connect(ctx.destination);
+
+  this.textContent = 'DETENER';
+  log('Audio iniciado — sampleRate: ' + ctx.sampleRate + ', latency: ' + (ctx.baseLatency ? ctx.baseLatency.toFixed(3) + 's' : 'N/A'));
+
+  // Activar todas las capas marcadas
+  LAYERS.forEach(function(layer) {
+    var chk = document.getElementById('chk-' + layer.id);
+    if (chk.checked) activateLayer(layer.id);
+  });
+
+  updateNodeCount();
+});
+
+function activateLayer(id) {
+  if (!ctx || layerInstances[id]) return;
+  var layer = LAYERS.find(function(l) { return l.id === id; });
+  if (!layer) return;
+  try {
+    var inst = layer.create();
+    inst.start.forEach(function(o) { o.start(); });
+    layerInstances[id] = inst;
+    document.getElementById('layer-' + id).classList.add('active');
+    log('+ ' + layer.name);
+  } catch(e) {
+    log('ERROR ' + layer.name + ': ' + e.message);
+  }
+  updateNodeCount();
+}
+
+function deactivateLayer(id) {
+  var inst = layerInstances[id];
+  if (!inst) return;
+  var layer = LAYERS.find(function(l) { return l.id === id; });
+  // fade out
+  if (inst.gain) {
+    try { inst.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.05); } catch(e) {}
+  }
+  if (inst.timer) clearInterval(inst.timer);
+  setTimeout(function() {
+    inst.stop.forEach(function(o) { try { o.stop(); } catch(e) {} });
+    if (inst.gain) try { inst.gain.disconnect(); } catch(e) {}
+    if (inst.extra) inst.extra.forEach(function(n) { try { n.disconnect(); } catch(e) {} });
+  }, 200);
+  delete layerInstances[id];
+  document.getElementById('layer-' + id).classList.remove('active');
+  log('- ' + layer.name);
+  updateNodeCount();
+}
+
+// Checkboxes
+LAYERS.forEach(function(layer) {
+  document.getElementById('chk-' + layer.id).addEventListener('change', function() {
+    if (!ctx) return;
+    if (this.checked) activateLayer(layer.id);
+    else deactivateLayer(layer.id);
+  });
+});
+
+function updateNodeCount() {
+  var total = 0;
+  LAYERS.forEach(function(layer) {
+    if (layerInstances[layer.id]) total += layer.nodes;
+  });
+  document.getElementById('node-count').textContent = total + ' nodos activos';
+}
+
+// --- CPU meter (usa AudioContext.getOutputTimestamp si disponible) ---
+var cpuHistory = [];
+setInterval(function() {
+  if (!ctx || ctx.state !== 'running') return;
+
+  // Estimar CPU: medir cuanto tarda procesar un bloque de audio
+  var t0 = performance.now();
+  // Forzar procesamiento pidiendo datos del analyser si existe
+  var t1 = performance.now();
+
+  // Metodo alternativo: baseLatency / outputLatency como proxy
+  var latency = ctx.outputLatency || ctx.baseLatency || 0;
+  var bufferDur = 128 / ctx.sampleRate; // duracion minima de un quantum
+  var load = latency > 0 ? Math.min(100, (latency / (bufferDur * 20)) * 100) : 0;
+
+  // Si no hay outputLatency, contar nodos como proxy
+  if (!ctx.outputLatency && !ctx.baseLatency) {
+    var total = 0;
+    LAYERS.forEach(function(l) { if (layerInstances[l.id]) total += l.nodes; });
+    // Estimacion burda: 50 nodos = ~50% CPU en movil
+    load = Math.min(100, total * 1.2);
+  }
+
+  var bar = document.getElementById('cpu-bar');
+  bar.style.width = load.toFixed(0) + '%';
+  bar.className = 'meter-fill' + (load > 70 ? ' bad' : load > 40 ? ' warn' : '');
+  document.getElementById('cpu-val').textContent = load.toFixed(0) + '%';
+}, 500);
+
+// --- Shader toggle ---
+var vizCanvas = document.getElementById('viz');
+var vizCtx2d = vizCanvas.getContext('2d');
+var vizRunning = true;
+var vizFps = 30;
+
+document.getElementById('chk-shader').addEventListener('change', function() {
+  vizRunning = this.checked;
+  if (!vizRunning) { vizCtx2d.clearRect(0, 0, 200, 100); }
+  log(vizRunning ? '+ Shader ON' : '- Shader OFF');
+});
+
+document.getElementById('fps-select').addEventListener('change', function() {
+  vizFps = parseInt(this.value);
+  log('Shader FPS: ' + (vizFps || 'OFF'));
+});
+
+// Simular carga del shader con canvas 2d simple
+var lastVizFrame = 0;
+function vizLoop(ts) {
+  requestAnimationFrame(vizLoop);
+  if (!vizRunning || vizFps === 0) return;
+  if (ts - lastVizFrame < 1000 / vizFps) return;
+  lastVizFrame = ts;
+
+  // Simular trabajo similar al shader real
+  var w = vizCanvas.width, h = vizCanvas.height;
+  var imgData = vizCtx2d.createImageData(w, h);
+  var data = imgData.data;
+  var t = ts * 0.001;
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      var i = (y * w + x) * 4;
+      var v = Math.sin(x * 0.05 + t) * Math.cos(y * 0.05 + t * 0.7) * 0.5 + 0.5;
+      data[i] = v * 80; data[i+1] = v * 40; data[i+2] = v * 120; data[i+3] = 255;
+    }
+  }
+  vizCtx2d.putImageData(imgData, 0, 0);
+}
+requestAnimationFrame(vizLoop);
+
+</script>
+</body>
+</html>
