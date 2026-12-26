@@ -625,12 +625,10 @@
       synth.legacyGain.connect(synth.dryGain);
       synth.legacyGain.connect(synth.wetGain);
 
-      // Modos Rin — solo 4 (minimo viable)
+      // Modos Rin — solo 2 (fundamental + octava, sin AM = 5 nodos)
       var BOWL_MODES_LITE = [
         [1.0000, 0.4500, 0.10],   // EARTH fundamental
         [2.0000, 0.0600, 0.18],   // EARTH octava
-        [2.6350, 0.0400, 0.28],   // BODY modo 2
-        [7.7600, 0.0050, 0.55],   // HEART
       ];
 
       synth.modes = [];
@@ -641,12 +639,7 @@
       synth.modeVolatilities = [];
 
       synth.modalMaster = ctx.createGain();
-      synth.modalMaster.gain.value = P.modalVol * 0.8;
-
-      // 1 buffer AM compartido
-      var sharedAM = ctx.createBufferSource();
-      sharedAM.buffer = createSlowRandomBuffer(ctx, 28, 20);
-      sharedAM.loop = true;
+      synth.modalMaster.gain.value = P.modalVol * 0.9;  // un poco mas para compensar menos modos
 
       BOWL_MODES_LITE.forEach(function(def) {
         var ratio = def[0], baseGain = def[1], volatility = def[2];
@@ -661,11 +654,6 @@
 
         var gain = ctx.createGain();
         gain.gain.value = finalGain;
-
-        var amScale = ctx.createGain();
-        amScale.gain.value = finalGain * P.modalAMDepth * 0.5;
-        sharedAM.connect(amScale);
-        amScale.connect(gain.gain);
 
         var dirGain = ctx.createGain();
         dirGain.gain.value = 0;
@@ -788,7 +776,7 @@
       synth.breathAM.connect(synth.master.gain);
 
       // Start
-      [synth.carrier, synth.mod, synth.sub, synth.fifth, synth.breathLFO, sharedAM]
+      [synth.carrier, synth.mod, synth.sub, synth.fifth, synth.breathLFO]
         .concat(synth.modes)
         .forEach(function(o) { o.start(); });
 
