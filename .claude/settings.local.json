@@ -198,7 +198,8 @@
       "Bash(curl -s -L -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/120.0.0.0 Safari/537.36\" \"https://openprocessing.org/sketch/2988984\" 2>/dev/null | grep -o 'sketch\\\\.js[^\"]*\\\\|mySketch\\\\|sketch/[0-9]*' | head -20)",
       "Bash(curl -s -L -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36\" \"https://openprocessing.org/sketch/2988984\" 2>/dev/null | grep -oE 'https?://[^\"'\"'\"' ]+\\\\.js[^\"'\"'\"' ]*' | head -20)",
       "Bash(curl -s -L -A \"Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36\" \"https://openprocessing.org/sketch/2988984\" 2>/dev/null | head -100)",
-      "Bash(git log:*)"
+      "Bash(git log:*)",
+      "Bash(git push:*)"
     ]
   }
 }

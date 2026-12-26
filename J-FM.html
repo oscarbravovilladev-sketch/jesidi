@@ -26,6 +26,9 @@
       align-items: center;
       z-index: 9999;
       cursor: pointer;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 40px 0;
     }
 
     #overlay .om { font-size: 60px; color: rgba(220,220,220,0.3); margin-bottom: 24px; }
@@ -116,9 +119,8 @@
       z-index: 10000 !important;
       right: 0 !important; margin: 0 !important;
       width: 240px !important;
-      touch-action: pan-y !important;
     }
-    .lil-gui .controller {
+    .lil-gui, .lil-gui * {
       touch-action: none !important;
     }
 
@@ -546,6 +548,9 @@
     // Escala exponencial: w=0→5000Hz(bright), w=0.5→1100Hz, w=0.6→830Hz(Meditative Mind), w=1→250Hz
     function warmthToHz(w) { return 250 * Math.pow(20, 1 - w); }
 
+    // Master vol con escala de altavoz (movil/tablet = menos graves)
+    function masterGain() { return P.masterVol * (synth.spkScale || 1.0); }
+
     // Forma de onda "voz" — calida, pocos armonicos suaves (NO transformador)
     // Decaimiento rapido = sonido redondo, profundo, como voces lejanas
     function createVoiceWave(ctx) {
@@ -824,8 +829,9 @@
         .concat(synth.modes)
         .forEach(function(o) { o.start(); });
 
-      // Fade in
-      smooth(synth.master.gain, P.masterVol, 1.0);
+      // Fade in — en movil/tablet menos ganancia para altavoces
+      synth.spkScale = window._isMobile ? 0.55 : 1.0;
+      smooth(synth.master.gain, masterGain(), 1.0);
 
       // Solo melodia 1 (sin mel2)
       synth.melTimer = setTimeout(playMelodyNote, 3000);
@@ -886,7 +892,7 @@
         synth.director.melScale = step.melScale;
         var totalEnergy = 0;
         Object.keys(step.actors).forEach(function(k) { totalEnergy += step.actors[k]; });
-        synth.master.gain.setTargetAtTime(P.masterVol * (0.7 + totalEnergy * 0.25), t, fadeTC);
+        synth.master.gain.setTargetAtTime(masterGain() * (0.7 + totalEnergy * 0.25), t, fadeTC);
         var journeyText = (synth.director.journeyIdx + 1) + '/' + JOURNEY.length + ' ' + step.name;
         var domJourney = document.getElementById('v-journey');
         if (domJourney) domJourney.textContent = journeyText;
@@ -1295,7 +1301,7 @@
 
       // Master
       synth.master = ctx.createGain();
-      synth.master.gain.value = P.masterVol;
+      synth.master.gain.value = 0; // fade in despues
       synth.dryGain.connect(synth.warmFilter);
       synth.reverb.connect(synth.warmFilter);
       synth.warmFilter.connect(synth.master);
@@ -1574,9 +1580,11 @@
         .concat(synth.modes).concat(synth.sharedAMSources)
         .forEach(o => o.start());
 
-      // Fade in suave
+      // Fade in suave — en altavoces (movil/tablet) menos ganancia del drone
       synth.master.gain.value = 0;
-      smooth(synth.master.gain, P.masterVol * (1 - P.breathAMDepth), 1.0);
+      var spkScale = window._isMobile ? 0.55 : 1.0;
+      smooth(synth.master.gain, masterGain() * (1 - P.breathAMDepth), 1.0);
+      synth.spkScale = spkScale;
 
       // Iniciar melodias tras breve pausa (que el drone se establezca primero)
       synth.melTimer = setTimeout(playMelodyNote, 3000);
@@ -1767,7 +1775,7 @@
         // Master dynamics
         var totalEnergy = 0;
         Object.keys(step.actors).forEach(function(k) { totalEnergy += step.actors[k]; });
-        var masterTarget = P.masterVol * (0.7 + totalEnergy * 0.25);
+        var masterTarget = masterGain() * (0.7 + totalEnergy * 0.25);
         synth.master.gain.setTargetAtTime(masterTarget, t, fadeTC);
 
         // Log — consola + pantalla
@@ -1853,7 +1861,7 @@
         }
 
         // Fade in lento
-        synth.master.gain.setTargetAtTime(P.masterVol * (1 - P.breathAMDepth), t + 0.05, 0.8);
+        synth.master.gain.setTargetAtTime(masterGain() * (1 - P.breathAMDepth), t + 0.05, 0.8);
         freqChanging = false;
       }, 900);
     }
@@ -1889,7 +1897,7 @@
         synth.d2lfoC.frequency.value = P.d2Rate * 0.65;
       }
       smooth(synth.breathAM.gain, P.breathAMDepth, 0.2);
-      smooth(synth.master.gain, P.masterVol * (1 - P.breathAMDepth), 0.3);
+      smooth(synth.master.gain, masterGain() * (1 - P.breathAMDepth), 0.3);
       // Resonancia melodica
       if (synth.melResPeak) {
         synth.melResPeak.gain.value = P.melResonance * 12;
