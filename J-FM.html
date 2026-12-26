@@ -163,8 +163,10 @@
     }
   </style>
   <script>
-    // Detectar movil antes de cargar p5 (~900KB innecesario en movil)
-    window._isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    // Detectar movil/tablet antes de cargar p5
+    // iPadOS se anuncia como Mac — detectar por touch + pantalla pequeña
+    window._isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent));
   </script>
   <script>if(!window._isMobile)document.write('<scr'+'ipt src="https://cdn.jsdelivr.net/npm/p5@1.11.7/lib/p5.js"><\/scr'+'ipt>');</script>
   <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19/dist/lil-gui.umd.min.js"></script>
@@ -181,7 +183,7 @@
   <div id="overlay">
     <div class="om">&#2384;</div>
     <div class="desc">
-      Este es un <em>instrumento generativo 0 -- </em> que compone
+      Este es un <em>instrumento generativo 0 test </em> que compone
       música meditativa en tiempo real.
       <div class="sep"></div>
       Dos drones continuos crean un fondo vivo
