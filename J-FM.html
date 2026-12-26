@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="utf-8" />
-  <title>MedMind Bowl - Sample Based</title>
+  <title>JESIDI-FM</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
   <style>
     body {
@@ -183,7 +183,7 @@
   <div id="overlay">
     <div class="om">&#2384;</div>
     <div class="desc">
-      Este es un <em>instrumento generativo 0 test 4 </em> que compone
+      Este es un <em>instrumento generativo test 5 </em> que compone
       música meditativa en tiempo real.
       <div class="sep"></div>
       Dos drones continuos crean un fondo vivo
@@ -685,32 +685,19 @@
       synth.modalMaster.connect(synth.dryGain);
       synth.modalMaster.connect(synth.wetGain);
 
-      // Reverb ligero — delay feedback en vez de convolver (menos CPU)
+      // Reverb minimo — 1 sola delay line (3 nodos en vez de 6)
       var reverbDelay = ctx.createDelay(0.5);
-      reverbDelay.delayTime.value = 0.08;
+      reverbDelay.delayTime.value = 0.1;
       var reverbFB = ctx.createGain();
-      reverbFB.gain.value = 0.55;
+      reverbFB.gain.value = 0.45;    // menos feedback = menos CPU por loop
       var reverbLP = ctx.createBiquadFilter();
       reverbLP.type = 'lowpass';
-      reverbLP.frequency.value = 2000;
+      reverbLP.frequency.value = 1800;
       reverbLP.Q.value = 0.3;
-      var reverbDelay2 = ctx.createDelay(0.5);
-      reverbDelay2.delayTime.value = 0.13;
-      var reverbFB2 = ctx.createGain();
-      reverbFB2.gain.value = 0.45;
-      var reverbLP2 = ctx.createBiquadFilter();
-      reverbLP2.type = 'lowpass';
-      reverbLP2.frequency.value = 1500;
-      reverbLP2.Q.value = 0.3;
-      // Dos lineas de delay cruzadas = pseudo-reverb estereo
       synth.wetGain.connect(reverbDelay);
       reverbDelay.connect(reverbLP);
       reverbLP.connect(reverbFB);
       reverbFB.connect(reverbDelay);
-      synth.wetGain.connect(reverbDelay2);
-      reverbDelay2.connect(reverbLP2);
-      reverbLP2.connect(reverbFB2);
-      reverbFB2.connect(reverbDelay2);
 
       // Warmth filter
       synth.warmFilter = ctx.createBiquadFilter();
@@ -723,7 +710,6 @@
       synth.master.gain.value = 0;
       synth.dryGain.connect(synth.warmFilter);
       reverbLP.connect(synth.warmFilter);
-      reverbLP2.connect(synth.warmFilter);
       synth.warmFilter.connect(synth.master);
 
       // Melodia bus simple
@@ -768,38 +754,21 @@
       synth.limiter.attack.value = 0.005;
       synth.limiter.release.value = 0.15;
 
-      // Cadena speaker EQ — mas suave que antes, para tablets con altavoces decentes
+      // Cadena speaker — solo proteccion, sin boosts (menos procesado = mejor en altavoces)
       synth.spkHP = ctx.createBiquadFilter();
       synth.spkHP.type = 'highpass';
-      synth.spkHP.frequency.value = 110;   // tablets bajan mas que telefonos
+      synth.spkHP.frequency.value = 100;   // cortar sub-graves que el altavoz no puede
       synth.spkHP.Q.value = 0.7;
-      synth.spkShelf = ctx.createBiquadFilter();
-      synth.spkShelf.type = 'lowshelf';
-      synth.spkShelf.frequency.value = 250;
-      synth.spkShelf.gain.value = -4;      // -4dB, suave
-      synth.spkPresence = ctx.createBiquadFilter();
-      synth.spkPresence.type = 'peaking';
-      synth.spkPresence.frequency.value = 1800;
-      synth.spkPresence.Q.value = 0.8;
-      synth.spkPresence.gain.value = 2.5;  // +2.5dB presencia
-      synth.spkWarmth = ctx.createBiquadFilter();
-      synth.spkWarmth.type = 'peaking';
-      synth.spkWarmth.frequency.value = 500;
-      synth.spkWarmth.Q.value = 0.6;
-      synth.spkWarmth.gain.value = 1.5;    // +1.5dB calidez en medios
       synth.spkLimiter = ctx.createDynamicsCompressor();
-      synth.spkLimiter.threshold.value = -14;
-      synth.spkLimiter.knee.value = 4;
-      synth.spkLimiter.ratio.value = 12;
-      synth.spkLimiter.attack.value = 0.002;
-      synth.spkLimiter.release.value = 0.1;
+      synth.spkLimiter.threshold.value = -10;
+      synth.spkLimiter.knee.value = 8;
+      synth.spkLimiter.ratio.value = 8;
+      synth.spkLimiter.attack.value = 0.003;
+      synth.spkLimiter.release.value = 0.12;
       synth.spkCeiling = ctx.createGain();
-      synth.spkCeiling.gain.value = 0.72;
-      // Conectar cadena speaker internamente
-      synth.spkHP.connect(synth.spkShelf);
-      synth.spkShelf.connect(synth.spkWarmth);
-      synth.spkWarmth.connect(synth.spkPresence);
-      synth.spkPresence.connect(synth.spkLimiter);
+      synth.spkCeiling.gain.value = 0.55;
+      // Cadena: HP → limiter → ceiling → salida
+      synth.spkHP.connect(synth.spkLimiter);
       synth.spkLimiter.connect(synth.spkCeiling);
       synth.spkCeiling.connect(ctx.destination);
 
@@ -1564,37 +1533,21 @@
       synth.limiter.attack.value = 0.01;
       synth.limiter.release.value = 0.25;
 
-      // === Speaker EQ — cadena para altavoces (bypass por defecto) ===
+      // === Speaker — solo proteccion, sin boosts (menos procesado = mejor) ===
       synth.spkHP = ctx.createBiquadFilter();
       synth.spkHP.type = 'highpass';
-      synth.spkHP.frequency.value = 180;
+      synth.spkHP.frequency.value = 120;
       synth.spkHP.Q.value = 0.7;
-      synth.spkHP2 = ctx.createBiquadFilter();
-      synth.spkHP2.type = 'highpass';
-      synth.spkHP2.frequency.value = 140;
-      synth.spkHP2.Q.value = 0.7;
-      synth.spkShelf = ctx.createBiquadFilter();
-      synth.spkShelf.type = 'lowshelf';
-      synth.spkShelf.frequency.value = 300;
-      synth.spkShelf.gain.value = -8;
-      synth.spkPresence = ctx.createBiquadFilter();
-      synth.spkPresence.type = 'peaking';
-      synth.spkPresence.frequency.value = 1800;
-      synth.spkPresence.Q.value = 0.8;
-      synth.spkPresence.gain.value = 3.5;
       synth.spkLimiter = ctx.createDynamicsCompressor();
-      synth.spkLimiter.threshold.value = -18;
-      synth.spkLimiter.knee.value = 2;
-      synth.spkLimiter.ratio.value = 20;
-      synth.spkLimiter.attack.value = 0.001;
-      synth.spkLimiter.release.value = 0.08;
+      synth.spkLimiter.threshold.value = -10;
+      synth.spkLimiter.knee.value = 8;
+      synth.spkLimiter.ratio.value = 8;
+      synth.spkLimiter.attack.value = 0.003;
+      synth.spkLimiter.release.value = 0.12;
       synth.spkCeiling = ctx.createGain();
-      synth.spkCeiling.gain.value = 0.55;
-      // Cadena speaker: HP → HP2 → shelf → presence → limiter → ceiling
-      synth.spkHP.connect(synth.spkHP2);
-      synth.spkHP2.connect(synth.spkShelf);
-      synth.spkShelf.connect(synth.spkPresence);
-      synth.spkPresence.connect(synth.spkLimiter);
+      synth.spkCeiling.gain.value = 0.6;
+      // Cadena speaker: HP → limiter → ceiling
+      synth.spkHP.connect(synth.spkLimiter);
       synth.spkLimiter.connect(synth.spkCeiling);
       synth.spkCeiling.connect(ctx.destination);
 
@@ -2142,7 +2095,7 @@
       const now = ctx.currentTime + (delay || 0);
       const warm = P.melWarm;
 
-      // MOBILE: solo 2 osciladores por nota (osc + sub)
+      // MOBILE: 1 osc sine — corta y cristalina (como test2)
       if (window._isMobile) {
         const osc = ctx.createOscillator();
         osc.type = 'sine';
@@ -2150,7 +2103,7 @@
         const env = ctx.createGain();
         env.gain.setValueAtTime(0, now);
         env.gain.linearRampToValueAtTime(vol, now + 0.05);
-        env.gain.setTargetAtTime(0, now + 0.55, P.melDecay / 2.5);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 4);
         osc.connect(env);
         const melDry = ctx.createGain();
         melDry.gain.value = 0.5;
@@ -2162,7 +2115,7 @@
         melWet.connect(synth.melDelay);
         const startAt = Math.max(now, ctx.currentTime);
         osc.start(startAt);
-        osc.stop(now + P.melDecay + 2);
+        osc.stop(now + 4.5);
         return;
       }
 
@@ -2965,7 +2918,7 @@ void main(){
     gl_FragColor = vec4(col, 1.0);
 }`;
 
-    // Shader movil — 8 organismos en vez de 32, mismo look simplificado
+    // Shader movil — 16 organismos con generaciones/mutacion/entropy (como el original pero ligero)
     const fragShaderMobile = `#ifdef GL_ES
 precision mediump float;
 #endif
@@ -2977,6 +2930,7 @@ uniform float iWarmth;
 uniform vec3  iColor;
 uniform float iGlow;
 uniform float iMelHit;
+uniform float iReact;
 
 float hash(float n){ return fract(sin(n) * 43758.5453123); }
 
@@ -2985,6 +2939,8 @@ vec3 hsv2rgb(vec3 c){
     return c.z * mix(vec3(1.0), rgb, c.y);
 }
 
+float blob(vec2 p, float r){ return length(p) - r; }
+
 void main(){
     vec2 uv = gl_FragCoord.xy / iResolution.xy;
     vec2 p  = uv * 2.0 - 1.0;
@@ -2992,34 +2948,66 @@ void main(){
     vec2 pw = 1.25 * p;
     float t = iTime * 0.2;
 
-    vec2 core = vec2(sin(t * 0.25), cos(t * 0.13)) * (0.4 + iEnergy * 0.1);
+    vec2 core = vec2(sin(t * 0.25), cos(t * 0.13)) * (0.4 + iEnergy * 0.15 * iReact);
+
+    // Generaciones — mismo sistema que desktop
+    float genLength = 64.0;
+    float genTime = t / genLength;
+    float generation = floor(genTime);
+    float phase = fract(genTime);
+    float mutationWindow = smoothstep(0.0, 0.15, phase) * (1.0 - smoothstep(0.45, 0.55, phase));
+
     float baseHue = fract(atan(iColor.g - 0.5, iColor.r - 0.5) / 6.28318 + 0.5);
 
     vec3 col = vec3(0.0);
-    const int POP = 8;
+    const int POP = 12;
 
     for(int i = 0; i < POP; i++){
         float fi = float(i);
         float seed = fi * 25.73;
-        float angle = hash(seed + 3.0) * (0.5 + sin(t * 0.2)) + t * (0.15 + hash(seed + 4.0));
-        float radius = mix(0.2, 0.5, hash(seed + 1.0)) + iMelHit * 0.1;
+
+        vec4 genome = vec4(hash(seed+1.0), hash(seed+2.0), hash(seed+3.0), hash(seed+4.0));
+
+        // Mutacion generacional
+        float mutRoll = hash(seed + generation * 11.31);
+        float mut = mutationWindow * step(1.25 - genome.w * 2.4, mutRoll);
+        vec4 mutation = (hash(seed + generation * 12.7) - 0.65) * vec4(0.3, 0.8, 0.6, 1.0);
+        genome += mut * mutation * 0.5;
+
+        float angle = genome.z * (0.5 + sin(t * 0.2)) + t * (0.15 + genome.w);
+        float radius = mix(0.2, 0.5, genome.x) + iMelHit * 0.12 * iReact;
         vec2 pos = vec2(cos(angle), sin(angle)) * radius;
+
         float fitness = exp(-length(pos - core) * 3.5);
-        fitness *= (0.8 + iEnergy * 0.3);
+        fitness = pow(fitness, 0.75 + genome.x);
+        fitness *= (0.8 + iEnergy * 0.4 * iReact);
+
         float cell = smoothstep(
             1.04 / (3.0 + 2.0 * sin(t * 0.1)), 0.039,
-            length(pw - pos / (0.3 + 0.2 * sin(t * 0.1))) - 0.25 + hash(seed + 1.0) * 0.5
+            length(pw - pos / (0.3 + 0.2 * sin(t * 0.1))) - 0.25 + genome.x * 0.5
         );
+
         vec3 dnaColor = hsv2rgb(vec3(
-            fract(baseHue + hash(seed + 2.0) * 0.15 - 0.075),
+            fract(baseHue + genome.y * 0.15 - 0.075),
             0.6 + iWarmth * 0.4, 1.0 + 1.5 * fitness
         ));
         col += dnaColor * cell * fitness;
     }
 
-    col += iColor * iMelHit * 0.25 * exp(-length(pw) * 1.5);
+    // Body envelope
+    float body = smoothstep(0.1, -0.11, blob(pw + core, -0.5));
+    col += body * 0.08;
+
+    // Mel flash con reactividad
+    col += iColor * iMelHit * 0.3 * iReact * exp(-length(pw) * 1.5);
+
+    // Entropy — respiracion lenta
+    float entropy = 0.5 + 0.5 * sin(t * 0.3);
+    col *= mix(2.5, 1.0, entropy);
+
     col *= iGlow;
     col = col / (col + vec3(3.0));
+    col = pow(col, vec3(0.98));
     float vig = 1.0 - 0.5 * dot(p * 0.6, p * 0.6);
     col *= vig;
     gl_FragColor = vec4(col, 1.0);
@@ -3041,7 +3029,7 @@ void main(){
         c.elt.style.width = '100%';
         c.elt.style.height = '100%';
         p.pixelDensity(mobile ? 0.5 : 1);
-        p.frameRate(mobile ? 10 : 30);
+        p.frameRate(mobile ? 12 : 30);
         p.noStroke();
         theShader = p.createShader(vertShader, mobile ? fragShaderMobile : fragShader);
       };
@@ -3085,9 +3073,9 @@ void main(){
         theShader.setUniform('iWarmth', params.warmth || 0.78);
         theShader.setUniform('iColor', [col[0] / 255, col[1] / 255, col[2] / 255]);
         theShader.setUniform('iGlow', params.vizGlow || 0.6);
+        theShader.setUniform('iReact', params.vizReact != null ? params.vizReact : 0.3);
         if (!mobile) {
           theShader.setUniform('iHeartPhase', heartPhase);
-          theShader.setUniform('iReact', params.vizReact != null ? params.vizReact : 0.3);
         }
         p.rect(-p.width / 2, -p.height / 2, p.width, p.height);
       };

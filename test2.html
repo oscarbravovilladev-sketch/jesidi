@@ -9,12 +9,21 @@
 body { background: #111; color: #ccc; font-family: monospace; padding: 16px; font-size: 14px; }
 h1 { font-size: 18px; color: #fff; margin-bottom: 8px; }
 .info { color: #888; margin-bottom: 16px; font-size: 12px; }
-.meter { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.meters { margin-bottom: 16px; }
+.meter { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .meter-bar { width: 200px; height: 16px; background: #222; border-radius: 4px; overflow: hidden; }
-.meter-fill { height: 100%; background: #4a4; transition: width 0.3s; }
+.meter-fill { height: 100%; transition: width 0.3s; }
+.meter-fill.ok { background: #4a4; }
 .meter-fill.warn { background: #a84; }
 .meter-fill.bad { background: #a44; }
-.meter-label { font-size: 13px; min-width: 80px; }
+.meter-label { font-size: 13px; min-width: 110px; }
+.meter-val { font-size: 13px; min-width: 60px; }
+.stat { display: inline-block; background: #1a1a1a; border: 1px solid #333; border-radius: 6px;
+  padding: 8px 14px; margin: 0 6px 8px 0; font-size: 13px; }
+.stat .num { font-size: 20px; font-weight: bold; display: block; }
+.stat .num.ok { color: #6c6; }
+.stat .num.warn { color: #ca6; }
+.stat .num.bad { color: #c66; }
 #start-btn { padding: 12px 32px; font-size: 16px; background: #333; color: #fff; border: 1px solid #555;
   border-radius: 8px; cursor: pointer; margin-bottom: 16px; }
 #start-btn:hover { background: #444; }
@@ -29,45 +38,65 @@ h1 { font-size: 18px; color: #fff; margin-bottom: 8px; }
 .layer input[type=checkbox] { width: 18px; height: 18px; }
 .section { margin-top: 16px; padding-top: 12px; border-top: 1px solid #333; }
 .section h2 { font-size: 14px; color: #aaa; margin-bottom: 8px; }
-#log { background: #0a0a0a; padding: 8px; border-radius: 4px; height: 120px; overflow-y: auto;
+#log { background: #0a0a0a; padding: 8px; border-radius: 4px; height: 140px; overflow-y: auto;
   font-size: 11px; color: #888; margin-top: 12px; }
+#log .glitch { color: #c66; }
+#glitch-timeline { width: 100%; height: 40px; background: #0a0a0a; border-radius: 4px; margin-top: 8px; }
 </style>
 </head>
 <body>
 
-<h1>MedMind — Test CPU Audio</h1>
-<p class="info">Activa/desactiva capas para encontrar que causa los petardeos.<br>
-Observa el medidor de CPU — si sube a rojo, el navegador no da abasto.</p>
+<h1>MedMind — Test CPU Audio (v2)</h1>
+<p class="info">Detector de glitches real: compara el reloj de audio con el reloj del sistema.<br>
+Si el audio se queda atras = glitch detectado. Activa/desactiva capas para diagnosticar.</p>
 
 <button id="start-btn">INICIAR AUDIO</button>
 
-<div class="meter">
-  <span class="meter-label">CPU Audio:</span>
-  <div class="meter-bar"><div class="meter-fill" id="cpu-bar" style="width:0%"></div></div>
-  <span id="cpu-val">--</span>
+<div class="meters">
+  <div class="meter">
+    <span class="meter-label">Drift audio:</span>
+    <div class="meter-bar"><div class="meter-fill ok" id="drift-bar" style="width:0%"></div></div>
+    <span class="meter-val" id="drift-val">--</span>
+  </div>
+  <div class="meter">
+    <span class="meter-label">Estado:</span>
+    <span id="status-val" style="font-weight:bold; color:#6c6;">--</span>
+  </div>
 </div>
-<div class="meter">
-  <span class="meter-label">Nodos:</span>
-  <span id="node-count">--</span>
+
+<div>
+  <div class="stat"><span class="num ok" id="glitch-count">0</span>Glitches</div>
+  <div class="stat"><span class="num ok" id="glitch-rate">0</span>Glitches/min</div>
+  <div class="stat"><span class="num" id="node-count">0</span>Nodos</div>
+  <div class="stat"><span class="num" id="sample-rate">--</span>SampleRate</div>
 </div>
+
+<canvas id="glitch-timeline" width="600" height="40"></canvas>
 
 <div class="layers" id="layers"></div>
 
 <div class="section">
   <h2>Shader WebGL</h2>
   <div class="layer" id="shader-layer">
-    <label><input type="checkbox" id="chk-shader" checked>
+    <label><input type="checkbox" id="chk-shader">
       <div><div class="layer-name">Visual (p5.js shader)</div>
-      <div class="layer-detail">Canvas WebGL + 32 organismos + FFT cada frame</div></div>
+      <div class="layer-detail">Canvas WebGL + organismos + FFT cada frame</div></div>
     </label>
     <div style="margin-top:6px; font-size:11px; color:#666;">
       FPS: <select id="fps-select" style="background:#222;color:#ccc;border:1px solid #444;padding:2px;">
         <option value="30">30</option>
         <option value="20">20</option>
         <option value="15">15</option>
+        <option value="12">12</option>
         <option value="10">10</option>
         <option value="5">5</option>
-        <option value="0">OFF</option>
+      </select>
+      &nbsp; POP: <select id="pop-select" style="background:#222;color:#ccc;border:1px solid #444;padding:2px;">
+        <option value="32">32</option>
+        <option value="16">16</option>
+        <option value="12" selected>12</option>
+        <option value="8">8</option>
+        <option value="4">4</option>
       </select>
     </div>
   </div>
@@ -75,7 +104,7 @@ Observa el medidor de CPU — si sube a rojo, el navegador no da abasto.</p>
 
 <div id="log"></div>
 
-<canvas id="viz" width="200" height="100" style="position:fixed;bottom:0;right:0;opacity:0.5;"></canvas>
+<canvas id="viz" width="200" height="120" style="position:fixed;bottom:0;right:0;opacity:0.6;border-radius:8px;"></canvas>
 
 <script>
 // --- Utilidades ---
@@ -100,10 +129,77 @@ function createSlowRandomBuffer(ctx, durSec, cycleSec) {
 
 var ctx = null;
 var nodes = {};
-var activeCount = 0;
-var hz = 216; // 432/2 para test
+var hz = 216;
 
-// --- Definicion de capas ---
+// =============================================
+// DETECTOR DE GLITCHES REAL
+// =============================================
+var glitchDetector = {
+  lastRealTime: 0,
+  lastAudioTime: 0,
+  glitchCount: 0,
+  glitchTimestamps: [],  // para calcular glitches/min
+  driftMs: 0,
+  isGlitching: false,
+  timeline: [],          // ultimos 60 samples para la grafica
+  maxTimeline: 120,
+
+  reset: function() {
+    this.lastRealTime = 0;
+    this.lastAudioTime = 0;
+    this.glitchCount = 0;
+    this.glitchTimestamps = [];
+    this.driftMs = 0;
+    this.isGlitching = false;
+    this.timeline = [];
+  },
+
+  measure: function() {
+    if (!ctx || ctx.state !== 'running') return;
+
+    var now = performance.now() / 1000;
+    var audioNow = ctx.currentTime;
+
+    if (this.lastRealTime > 0) {
+      var realElapsed = now - this.lastRealTime;
+      var audioElapsed = audioNow - this.lastAudioTime;
+      // Drift positivo = audio se queda atras respecto al reloj real
+      var drift = (realElapsed - audioElapsed) * 1000; // en ms
+
+      // Suavizar drift (media movil)
+      this.driftMs = this.driftMs * 0.7 + drift * 0.3;
+
+      // Glitch = drift > 5ms (el audio no pudo procesar a tiempo)
+      var isGlitch = drift > 5;
+      if (isGlitch) {
+        this.glitchCount++;
+        this.glitchTimestamps.push(now);
+        this.isGlitching = true;
+      } else {
+        this.isGlitching = false;
+      }
+
+      // Timeline
+      this.timeline.push({ drift: Math.abs(this.driftMs), glitch: isGlitch });
+      if (this.timeline.length > this.maxTimeline) this.timeline.shift();
+    }
+
+    this.lastRealTime = now;
+    this.lastAudioTime = audioNow;
+
+    // Limpiar timestamps viejos (>60s) para calcular rate/min
+    var cutoff = now - 60;
+    this.glitchTimestamps = this.glitchTimestamps.filter(function(t) { return t > cutoff; });
+  },
+
+  getRate: function() {
+    return this.glitchTimestamps.length; // glitches en el ultimo minuto
+  }
+};
+
+// =============================================
+// DEFINICION DE CAPAS
+// =============================================
 var LAYERS = [
   { id: 'carrier', name: 'Carrier (triangle)', detail: '1 osc triangle', nodes: 1,
     create: function() {
@@ -204,7 +300,6 @@ var LAYERS = [
       var s1 = ctx.createBufferSource(); s1.buffer = createSlowRandomBuffer(ctx, 28, 30); s1.loop = true;
       var s2 = ctx.createBufferSource(); s2.buffer = createSlowRandomBuffer(ctx, 18, 10); s2.loop = true;
       var s3 = ctx.createBufferSource(); s3.buffer = createSlowRandomBuffer(ctx, 10, 3); s3.loop = true;
-      // conectar a un gain dummy para que procesen
       var g = ctx.createGain(); g.gain.value = 0.001;
       s1.connect(g); s2.connect(g); s3.connect(g); g.connect(nodes.master);
       return { start: [s1, s2, s3], stop: [], gain: g };
@@ -255,7 +350,7 @@ var LAYERS = [
       src.connect(lp); lp.connect(g); g.connect(nodes.master);
       return { start: [src, amSrc], stop: [], gain: g };
     }},
-  { id: 'reverb', name: 'Reverb (convolver)', detail: 'ConvolverNode + IR generado', nodes: 1,
+  { id: 'reverb', name: 'REVERB (convolver)', detail: 'ConvolverNode + IR 6s — EL MAS CARO', nodes: 1,
     create: function() {
       var revLen = Math.round(ctx.sampleRate * 6);
       var revBuf = ctx.createBuffer(2, revLen, ctx.sampleRate);
@@ -270,6 +365,18 @@ var LAYERS = [
       rev.connect(g); g.connect(nodes.limiter);
       return { start: [], stop: [], gain: g, extra: [rev, wet] };
     }},
+  { id: 'reverbDelay', name: 'Reverb DELAY (alternativa)', detail: '1 delay + LP + feedback loop', nodes: 3,
+    create: function() {
+      var del = ctx.createDelay(0.5); del.delayTime.value = 0.1;
+      var fb = ctx.createGain(); fb.gain.value = 0.45;
+      var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; lp.Q.value = 0.3;
+      var wet = ctx.createGain(); wet.gain.value = 0.5;
+      nodes.master.connect(wet);
+      wet.connect(del); del.connect(lp); lp.connect(fb); fb.connect(del);
+      var g = ctx.createGain(); g.gain.value = 0.6;
+      lp.connect(g); g.connect(nodes.limiter);
+      return { start: [], stop: [], gain: g, extra: [del, fb, lp, wet] };
+    }},
   { id: 'melody', name: 'Melodia (notas + delay)', detail: 'Notas periodicas + delay 550ms + LP', nodes: 4,
     create: function() {
       var bus = ctx.createGain(); bus.gain.value = 0.22;
@@ -279,7 +386,6 @@ var LAYERS = [
       bus.connect(del); del.connect(dlp); dlp.connect(fb); fb.connect(del);
       del.connect(bus);
       bus.connect(nodes.master);
-      // nota periodica
       var timer = setInterval(function() {
         if (!ctx || ctx.state !== 'running') return;
         var scale = [1, 9/8, 5/4, 3/2, 5/3];
@@ -296,20 +402,6 @@ var LAYERS = [
       }, 3000);
       return { start: [], stop: [], gain: bus, timer: timer };
     }},
-  { id: 'melFX', name: 'Melodia FX (comb+res+HRTF)', detail: 'Comb filter + peaking EQ + PannerNode HRTF', nodes: 4,
-    create: function() {
-      var peak = ctx.createBiquadFilter(); peak.type = 'peaking'; peak.frequency.value = hz*3;
-      peak.Q.value = 8; peak.gain.value = 6;
-      var comb = ctx.createDelay(0.05); comb.delayTime.value = 1/(hz*2);
-      var combFB = ctx.createGain(); combFB.gain.value = 0.7;
-      comb.connect(combFB); combFB.connect(comb);
-      var pan = ctx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'inverse';
-      var g = ctx.createGain(); g.gain.value = 0.1;
-      // simple chain through the effects
-      nodes.master.connect(peak); peak.connect(comb); comb.connect(pan); pan.connect(g);
-      g.connect(nodes.limiter);
-      return { start: [], stop: [], gain: g, extra: [peak, comb, combFB, pan] };
-    }},
 ];
 
 // --- UI ---
@@ -320,15 +412,17 @@ LAYERS.forEach(function(layer) {
   var div = document.createElement('div');
   div.className = 'layer';
   div.id = 'layer-' + layer.id;
-  div.innerHTML = '<label><input type="checkbox" id="chk-' + layer.id + '" checked>' +
+  var checked = layer.id !== 'reverbDelay' ? 'checked' : ''; // delay-reverb off por defecto
+  div.innerHTML = '<label><input type="checkbox" id="chk-' + layer.id + '" ' + checked + '>' +
     '<div><div class="layer-name">' + layer.name + '</div>' +
     '<div class="layer-detail">' + layer.detail + ' (' + layer.nodes + ' nodos)</div></div></label>';
   layerContainer.appendChild(div);
 });
 
-function log(msg) {
+function log(msg, isGlitch) {
   var el = document.getElementById('log');
   var line = document.createElement('div');
+  if (isGlitch) line.className = 'glitch';
   line.textContent = new Date().toLocaleTimeString() + ' — ' + msg;
   el.appendChild(line);
   el.scrollTop = el.scrollHeight;
@@ -336,7 +430,14 @@ function log(msg) {
 
 // --- Audio ---
 document.getElementById('start-btn').addEventListener('click', function() {
-  if (ctx) { ctx.close(); ctx = null; nodes = {}; layerInstances = {}; this.textContent = 'INICIAR AUDIO'; log('Audio detenido'); return; }
+  if (ctx) {
+    ctx.close(); ctx = null; nodes = {}; layerInstances = {};
+    glitchDetector.reset();
+    this.textContent = 'INICIAR AUDIO';
+    log('Audio detenido');
+    updateUI();
+    return;
+  }
 
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
   if (ctx.state === 'suspended') ctx.resume();
@@ -350,10 +451,13 @@ document.getElementById('start-btn').addEventListener('click', function() {
   nodes.master.connect(nodes.limiter);
   nodes.limiter.connect(ctx.destination);
 
-  this.textContent = 'DETENER';
-  log('Audio iniciado — sampleRate: ' + ctx.sampleRate + ', latency: ' + (ctx.baseLatency ? ctx.baseLatency.toFixed(3) + 's' : 'N/A'));
+  glitchDetector.reset();
 
-  // Activar todas las capas marcadas
+  this.textContent = 'DETENER';
+  document.getElementById('sample-rate').textContent = ctx.sampleRate;
+  log('Audio iniciado — sampleRate: ' + ctx.sampleRate +
+    ', baseLatency: ' + (ctx.baseLatency ? ctx.baseLatency.toFixed(3) + 's' : 'N/A'));
+
   LAYERS.forEach(function(layer) {
     var chk = document.getElementById('chk-' + layer.id);
     if (chk.checked) activateLayer(layer.id);
@@ -382,7 +486,6 @@ function deactivateLayer(id) {
   var inst = layerInstances[id];
   if (!inst) return;
   var layer = LAYERS.find(function(l) { return l.id === id; });
-  // fade out
   if (inst.gain) {
     try { inst.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.05); } catch(e) {}
   }
@@ -398,7 +501,6 @@ function deactivateLayer(id) {
   updateNodeCount();
 }
 
-// Checkboxes
 LAYERS.forEach(function(layer) {
   document.getElementById('chk-' + layer.id).addEventListener('change', function() {
     if (!ctx) return;
@@ -408,60 +510,136 @@ LAYERS.forEach(function(layer) {
 });
 
 function updateNodeCount() {
-  var total = 0;
+  var total = 2; // master + limiter siempre
   LAYERS.forEach(function(layer) {
     if (layerInstances[layer.id]) total += layer.nodes;
   });
-  document.getElementById('node-count').textContent = total + ' nodos activos';
+  document.getElementById('node-count').textContent = total;
 }
 
-// --- CPU meter (usa AudioContext.getOutputTimestamp si disponible) ---
-var cpuHistory = [];
+// =============================================
+// LOOP DE MEDICION — cada 200ms
+// =============================================
+var lastGlitchLog = 0;
+
 setInterval(function() {
-  if (!ctx || ctx.state !== 'running') return;
+  glitchDetector.measure();
+  updateUI();
 
-  // Estimar CPU: medir cuanto tarda procesar un bloque de audio
-  var t0 = performance.now();
-  // Forzar procesamiento pidiendo datos del analyser si existe
-  var t1 = performance.now();
+  // Log glitches (max 1 por segundo para no saturar)
+  var now = performance.now();
+  if (glitchDetector.isGlitching && now - lastGlitchLog > 1000) {
+    lastGlitchLog = now;
+    log('GLITCH detectado — drift: ' + glitchDetector.driftMs.toFixed(1) + 'ms', true);
+  }
+}, 200);
 
-  // Metodo alternativo: baseLatency / outputLatency como proxy
-  var latency = ctx.outputLatency || ctx.baseLatency || 0;
-  var bufferDur = 128 / ctx.sampleRate; // duracion minima de un quantum
-  var load = latency > 0 ? Math.min(100, (latency / (bufferDur * 20)) * 100) : 0;
+function updateUI() {
+  var drift = Math.abs(glitchDetector.driftMs);
+  var driftPct = Math.min(100, drift * 5); // 20ms = 100%
 
-  // Si no hay outputLatency, contar nodos como proxy
-  if (!ctx.outputLatency && !ctx.baseLatency) {
-    var total = 0;
-    LAYERS.forEach(function(l) { if (layerInstances[l.id]) total += l.nodes; });
-    // Estimacion burda: 50 nodos = ~50% CPU en movil
-    load = Math.min(100, total * 1.2);
+  var bar = document.getElementById('drift-bar');
+  bar.style.width = driftPct.toFixed(0) + '%';
+  bar.className = 'meter-fill ' + (drift > 10 ? 'bad' : drift > 3 ? 'warn' : 'ok');
+
+  document.getElementById('drift-val').textContent = drift.toFixed(1) + 'ms';
+
+  var status = document.getElementById('status-val');
+  if (!ctx) {
+    status.textContent = '--';
+    status.style.color = '#888';
+  } else if (drift > 10) {
+    status.textContent = 'PETARDEANDO';
+    status.style.color = '#c66';
+  } else if (drift > 3) {
+    status.textContent = 'AL LIMITE';
+    status.style.color = '#ca6';
+  } else {
+    status.textContent = 'OK';
+    status.style.color = '#6c6';
   }
 
-  var bar = document.getElementById('cpu-bar');
-  bar.style.width = load.toFixed(0) + '%';
-  bar.className = 'meter-fill' + (load > 70 ? ' bad' : load > 40 ? ' warn' : '');
-  document.getElementById('cpu-val').textContent = load.toFixed(0) + '%';
-}, 500);
+  var countEl = document.getElementById('glitch-count');
+  countEl.textContent = glitchDetector.glitchCount;
+  countEl.className = 'num ' + (glitchDetector.glitchCount > 10 ? 'bad' : glitchDetector.glitchCount > 0 ? 'warn' : 'ok');
 
-// --- Shader toggle ---
+  var rateEl = document.getElementById('glitch-rate');
+  var rate = glitchDetector.getRate();
+  rateEl.textContent = rate;
+  rateEl.className = 'num ' + (rate > 10 ? 'bad' : rate > 3 ? 'warn' : 'ok');
+
+  // Timeline canvas
+  drawTimeline();
+}
+
+// =============================================
+// TIMELINE — grafica de glitches en el tiempo
+// =============================================
+function drawTimeline() {
+  var canvas = document.getElementById('glitch-timeline');
+  var c = canvas.getContext('2d');
+  var w = canvas.width, h = canvas.height;
+  var data = glitchDetector.timeline;
+
+  c.fillStyle = '#0a0a0a';
+  c.fillRect(0, 0, w, h);
+
+  if (data.length < 2) return;
+
+  var barW = w / glitchDetector.maxTimeline;
+  var maxDrift = 20; // 20ms = altura maxima
+
+  for (var i = 0; i < data.length; i++) {
+    var d = data[i];
+    var barH = Math.min(h, (d.drift / maxDrift) * h);
+    var x = i * barW;
+
+    if (d.glitch) {
+      c.fillStyle = '#c44';
+    } else if (d.drift > 3) {
+      c.fillStyle = '#a84';
+    } else {
+      c.fillStyle = '#4a4';
+    }
+    c.fillRect(x, h - barH, barW - 1, barH);
+  }
+
+  // Linea umbral 5ms
+  var threshY = h - (5 / maxDrift) * h;
+  c.strokeStyle = 'rgba(200,100,100,0.4)';
+  c.setLineDash([4, 4]);
+  c.beginPath();
+  c.moveTo(0, threshY);
+  c.lineTo(w, threshY);
+  c.stroke();
+  c.setLineDash([]);
+}
+
+// =============================================
+// SHADER VISUAL (simple, toggleable)
+// =============================================
 var vizCanvas = document.getElementById('viz');
 var vizCtx2d = vizCanvas.getContext('2d');
-var vizRunning = true;
-var vizFps = 30;
+var vizRunning = false;
+var vizFps = 12;
+var vizPop = 12;
 
 document.getElementById('chk-shader').addEventListener('change', function() {
   vizRunning = this.checked;
-  if (!vizRunning) { vizCtx2d.clearRect(0, 0, 200, 100); }
+  if (!vizRunning) { vizCtx2d.clearRect(0, 0, vizCanvas.width, vizCanvas.height); }
   log(vizRunning ? '+ Shader ON' : '- Shader OFF');
 });
 
 document.getElementById('fps-select').addEventListener('change', function() {
   vizFps = parseInt(this.value);
-  log('Shader FPS: ' + (vizFps || 'OFF'));
+  log('Shader FPS: ' + vizFps);
 });
 
-// Simular carga del shader con canvas 2d simple
+document.getElementById('pop-select').addEventListener('change', function() {
+  vizPop = parseInt(this.value);
+  log('Shader POP: ' + vizPop);
+});
+
 var lastVizFrame = 0;
 function vizLoop(ts) {
   requestAnimationFrame(vizLoop);
@@ -469,16 +647,38 @@ function vizLoop(ts) {
   if (ts - lastVizFrame < 1000 / vizFps) return;
   lastVizFrame = ts;
 
-  // Simular trabajo similar al shader real
   var w = vizCanvas.width, h = vizCanvas.height;
   var imgData = vizCtx2d.createImageData(w, h);
   var data = imgData.data;
-  var t = ts * 0.001;
+  var t = ts * 0.0002;
+
+  // Simular N organismos (carga proporcional a POP)
   for (var y = 0; y < h; y++) {
     for (var x = 0; x < w; x++) {
-      var i = (y * w + x) * 4;
-      var v = Math.sin(x * 0.05 + t) * Math.cos(y * 0.05 + t * 0.7) * 0.5 + 0.5;
-      data[i] = v * 80; data[i+1] = v * 40; data[i+2] = v * 120; data[i+3] = 255;
+      var idx = (y * w + x) * 4;
+      var px = (x / w) * 2 - 1;
+      var py = (y / h) * 2 - 1;
+      var r = 0, g = 0, b = 0;
+
+      for (var i = 0; i < vizPop; i++) {
+        var seed = i * 25.73;
+        var angle = Math.sin(seed * 0.37) * (0.5 + Math.sin(t)) + t * (0.15 + Math.sin(seed * 0.71) * 0.5);
+        var radius = 0.2 + Math.sin(seed * 0.53) * 0.15;
+        var ox = Math.cos(angle) * radius;
+        var oy = Math.sin(angle) * radius;
+        var dx = px - ox, dy = py - oy;
+        var dist = Math.sqrt(dx*dx + dy*dy);
+        var val = Math.exp(-dist * 4) * 0.3;
+        var hue = (Math.sin(seed * 0.17) * 0.15 + 0.7);
+        r += val * (0.4 + hue * 0.3);
+        g += val * 0.3;
+        b += val * (0.5 + hue * 0.5);
+      }
+
+      data[idx]   = Math.min(255, r * 255);
+      data[idx+1] = Math.min(255, g * 255);
+      data[idx+2] = Math.min(255, b * 255);
+      data[idx+3] = 255;
     }
   }
   vizCtx2d.putImageData(imgData, 0, 0);
