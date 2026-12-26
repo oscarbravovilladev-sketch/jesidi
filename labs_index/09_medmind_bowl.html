@@ -2524,7 +2524,9 @@ void main(){
         const c = p.createCanvas(p.windowWidth, p.windowHeight, p.WEBGL);
         c.id('p5-canvas');
         p.pixelDensity(1);
-        p.frameRate(30);
+        // Movil: shader mas lento para no competir con el audio por CPU
+        var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        p.frameRate(isMobile ? 12 : 30);
         p.noStroke();
         theShader = p.createShader(vertShader, fragShader);
       };

@@ -162,7 +162,11 @@
       left: 0; transform: none;
     }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.7/lib/p5.js"></script>
+  <script>
+    // Detectar movil antes de cargar p5 (~900KB innecesario en movil)
+    window._isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  </script>
+  <script>if(!window._isMobile)document.write('<scr'+'ipt src="https://cdn.jsdelivr.net/npm/p5@1.11.7/lib/p5.js"><\/scr'+'ipt>');</script>
   <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.19/dist/lil-gui.umd.min.js"></script>
 </head>
 
@@ -2517,66 +2521,69 @@ void main(){
     gl_FragColor = vec4(col, 1.0);
 }`;
 
-    const vizSketch = (p) => {
-      var theShader;
+    // Movil: sin shader — toda la CPU para el audio
+    if (!window._isMobile) {
+      const vizSketch = (p) => {
+        var theShader;
 
-      p.setup = () => {
-        const c = p.createCanvas(p.windowWidth, p.windowHeight, p.WEBGL);
-        c.id('p5-canvas');
-        p.pixelDensity(1);
-        p.frameRate(30);
-        p.noStroke();
-        theShader = p.createShader(vertShader, fragShader);
-      };
+        p.setup = () => {
+          const c = p.createCanvas(p.windowWidth, p.windowHeight, p.WEBGL);
+          c.id('p5-canvas');
+          p.pixelDensity(1);
+          p.frameRate(30);
+          p.noStroke();
+          theShader = p.createShader(vertShader, fragShader);
+        };
 
-      p.draw = () => {
-        const s = window.synth || {};
-        const params = window.P || {};
-        const col = window.getColor ? window.getColor() : [160, 90, 255];
+        p.draw = () => {
+          const s = window.synth || {};
+          const params = window.P || {};
+          const col = window.getColor ? window.getColor() : [160, 90, 255];
 
-        // RMS del audio
-        if (s.analyser) {
-          const bufLen = s.analyser.frequencyBinCount;
-          if (!s.waveData) s.waveData = new Uint8Array(bufLen);
-          s.analyser.getByteTimeDomainData(s.waveData);
-          var rms = 0;
-          for (var i = 0; i < bufLen; i++) {
-            var v = (s.waveData[i] - 128) / 128;
-            rms += v * v;
+          // RMS del audio
+          if (s.analyser) {
+            const bufLen = s.analyser.frequencyBinCount;
+            if (!s.waveData) s.waveData = new Uint8Array(bufLen);
+            s.analyser.getByteTimeDomainData(s.waveData);
+            var rms = 0;
+            for (var i = 0; i < bufLen; i++) {
+              var v = (s.waveData[i] - 128) / 128;
+              rms += v * v;
+            }
+            rms = Math.sqrt(rms / bufLen);
+            vizPrevRms += (rms - vizPrevRms) * (rms > vizPrevRms ? 0.15 : 0.03);
           }
-          rms = Math.sqrt(rms / bufLen);
-          vizPrevRms += (rms - vizPrevRms) * (rms > vizPrevRms ? 0.15 : 0.03);
-        }
-        var energy = Math.min(1, vizPrevRms * 4);
+          var energy = Math.min(1, vizPrevRms * 4);
 
-        // Latido
-        var sd = window.sensor || {};
-        var t = p.millis() / 1000;
-        var hr = (sd.hr > 0 && typeof sensorActive !== 'undefined' && sensorActive) ? sd.hr : 70;
-        var heartPhase = (t / (60 / hr)) % 1;
+          // Latido
+          var sd = window.sensor || {};
+          var t = p.millis() / 1000;
+          var hr = (sd.hr > 0 && typeof sensorActive !== 'undefined' && sensorActive) ? sd.hr : 70;
+          var heartPhase = (t / (60 / hr)) % 1;
 
-        // Pulso de nota melodica — sube a 1 con cada nota, decae suave
-        var noteHit = window.melNoteHit || 0;
-        window.melNoteHit *= 0.96; // decay lento (~1.5s a 30fps)
+          // Pulso de nota melodica — sube a 1 con cada nota, decae suave
+          var noteHit = window.melNoteHit || 0;
+          window.melNoteHit *= 0.96; // decay lento (~1.5s a 30fps)
 
-        // Shader
-        p.shader(theShader);
-        theShader.setUniform('iResolution', [p.width, p.height]);
-        theShader.setUniform('iTime', t);
-        theShader.setUniform('iEnergy', energy);
-        theShader.setUniform('iHeartPhase', heartPhase);
-        theShader.setUniform('iMelHit', noteHit);
-        theShader.setUniform('iWarmth', params.warmth || 0.78);
-        theShader.setUniform('iColor', [col[0] / 255, col[1] / 255, col[2] / 255]);
-        theShader.setUniform('iGlow', params.vizGlow || 0.6);
-        theShader.setUniform('iReact', params.vizReact != null ? params.vizReact : 0.3);
-        p.rect(-p.width / 2, -p.height / 2, p.width, p.height);
+          // Shader
+          p.shader(theShader);
+          theShader.setUniform('iResolution', [p.width, p.height]);
+          theShader.setUniform('iTime', t);
+          theShader.setUniform('iEnergy', energy);
+          theShader.setUniform('iHeartPhase', heartPhase);
+          theShader.setUniform('iMelHit', noteHit);
+          theShader.setUniform('iWarmth', params.warmth || 0.78);
+          theShader.setUniform('iColor', [col[0] / 255, col[1] / 255, col[2] / 255]);
+          theShader.setUniform('iGlow', params.vizGlow || 0.6);
+          theShader.setUniform('iReact', params.vizReact != null ? params.vizReact : 0.3);
+          p.rect(-p.width / 2, -p.height / 2, p.width, p.height);
+        };
+
+        p.windowResized = () => p.resizeCanvas(p.windowWidth, p.windowHeight);
       };
 
-      p.windowResized = () => p.resizeCanvas(p.windowWidth, p.windowHeight);
-    };
-
-    new p5(vizSketch);
+      new p5(vizSketch);
+    }
   </script>
 
   <script>
