@@ -96,19 +96,25 @@
 
     .lil-gui.root {
       z-index: 10000 !important;
-      right: 0 !important; margin: 0 !important;
+      position: fixed !important;
+      top: 0 !important;
+      right: 0 !important;
+      margin: 0 !important;
       width: 240px !important;
-      touch-action: pan-y !important;
       pointer-events: auto !important;
-      position: relative !important;
+      touch-action: auto !important;
+    }
+    .lil-gui * {
+      pointer-events: auto !important;
     }
     .lil-gui .controller {
       touch-action: none !important;
-      pointer-events: auto !important;
     }
-    .lil-gui input, .lil-gui select, .lil-gui .slider {
+    .lil-gui input[type="range"],
+    .lil-gui .slider,
+    .lil-gui input,
+    .lil-gui select {
       touch-action: none !important;
-      pointer-events: auto !important;
     }
 
     #overlay .doc-link {
@@ -195,7 +201,7 @@
   <div id="overlay">
     <div class="om">&#2384;</div>
     <div class="desc">
-      Este es un <em>instrumento generativo test 5 </em> que compone
+      Este es un <em>instrumento generativo test 6 </em> que compone
       música meditativa en tiempo real.
       <div class="sep"></div>
       Dos drones continuos crean un fondo vivo
