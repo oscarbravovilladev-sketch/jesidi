@@ -758,7 +758,7 @@
       synth.spkLimiter.attack.value = 0.003;
       synth.spkLimiter.release.value = 0.12;
       synth.spkCeiling = ctx.createGain();
-      synth.spkCeiling.gain.value = 0.55;
+      synth.spkCeiling.gain.value = 0.7;
       // Cadena: HP → limiter → ceiling → salida
       synth.spkHP.connect(synth.spkLimiter);
       synth.spkLimiter.connect(synth.spkCeiling);
@@ -785,7 +785,7 @@
         .forEach(function(o) { o.start(); });
 
       // Fade in — arranca en modo altavoz
-      smooth(synth.master.gain, P.masterVol * 0.5, 1.0);
+      smooth(synth.master.gain, P.masterVol * 0.65, 1.0);
       // Marcar boton como altavoz activo
       var spkBtn = document.getElementById('spk-btn');
       if (spkBtn) { spkBtn.textContent = '🔈'; spkBtn.classList.add('active'); }
@@ -2648,7 +2648,7 @@
         synth.analyser.disconnect();
         synth.limiter.disconnect();
         synth.analyser.connect(synth.spkHP);
-        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.5 : 0.7), t, 0.3);
+        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.65 : 0.75), t, 0.3);
         this.textContent = '🔈';
         this.classList.add('active');
         console.log('Modo ALTAVOZ');
@@ -2657,7 +2657,7 @@
         synth.analyser.disconnect();
         synth.analyser.connect(synth.limiter);
         synth.limiter.connect(synth.ctx.destination);
-        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.8 : 1.0), t, 0.3);
+        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.9 : 1.0), t, 0.3);
         this.textContent = '🎧';
         this.classList.remove('active');
         console.log('Modo AURICULARES');
