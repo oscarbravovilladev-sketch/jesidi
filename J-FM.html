@@ -10,7 +10,7 @@
       margin: 0;
       padding: 0;
       overflow: hidden;
-      background: #06000f;
+      background: #080808;
       color: #ddd;
       font-family: monospace;
     }
@@ -28,19 +28,19 @@
       cursor: pointer;
     }
 
-    #overlay .om { font-size: 60px; color: rgba(200,180,255,0.3); margin-bottom: 24px; }
+    #overlay .om { font-size: 60px; color: rgba(220,220,220,0.3); margin-bottom: 24px; }
     #overlay h1 {
       font-size: 14px; letter-spacing: 4px; text-transform: uppercase;
-      color: rgba(200,180,255,0.6); margin-top: 24px;
+      color: rgba(220,220,220,0.6); margin-top: 24px;
     }
     #overlay .desc {
       max-width: 480px; padding: 0 24px; text-align: center;
-      font-size: 13px; line-height: 1.8; color: rgba(200,180,255,0.45);
+      font-size: 13px; line-height: 1.8; color: rgba(220,220,220,0.45);
       letter-spacing: 0.5px;
     }
-    #overlay .desc em { color: rgba(200,180,255,0.65); font-style: normal; }
+    #overlay .desc em { color: rgba(220,220,220,0.65); font-style: normal; }
     #overlay .sep {
-      width: 40px; height: 1px; background: rgba(200,180,255,0.15);
+      width: 40px; height: 1px; background: rgba(220,220,220,0.15);
       margin: 20px auto;
     }
 
@@ -63,73 +63,78 @@
       width: auto; padding: 0 10px;
     }
     .set-btn.active {
-      background: rgba(150,120,255,0.3);
-      border-color: rgba(150,120,255,0.6);
+      background: rgba(200,200,200,0.3);
+      border-color: rgba(200,200,200,0.6);
     }
     #gui-toggle-btn:hover, .set-btn:hover { background: rgba(255,255,255,0.18); }
 
     #journey-info {
       position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
-      z-index: 11; font-size: 14px; color: rgba(200,180,255,0.6);
+      z-index: 11; font-size: 14px; color: rgba(220,220,220,0.6);
       font-family: monospace; letter-spacing: 2px; text-align: center;
       pointer-events: none;
     }
 
     #headphones-hint {
       position: fixed; bottom: 12px; right: 14px; z-index: 11;
-      font-size: 18px; color: rgba(200,180,255,0.25);
+      font-size: 18px; color: rgba(220,220,220,0.25);
       pointer-events: none;
     }
 
     #sensor-info {
       position: fixed; bottom: 12px; left: 12px; z-index: 11;
-      font-size: 11px; color: rgba(200,180,255,0.5);
-      display: flex; gap: 14px;
+      font-size: 11px; color: rgba(220,220,220,0.3);
+      display: flex; gap: 14px; align-items: center;
+      transition: color 0.6s, opacity 0.6s;
     }
-    #sensor-info .val { color: rgba(200,180,255,0.85); }
+    #sensor-info.active { color: rgba(220,220,220,0.5); }
+    #sensor-info .val { color: rgba(220,220,220,0.4); transition: color 0.6s; }
+    #sensor-info.active .val { color: rgba(220,220,220,0.85); }
+    #sensor-info .heartbeat {
+      display: inline-block; font-size: 14px;
+      color: rgba(220,220,220,0.25);
+      transition: color 0.6s;
+    }
+    #sensor-info.active .heartbeat {
+      color: #80ff90;
+      animation: pulse 1s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.8; }
+      15% { transform: scale(1.3); opacity: 1; }
+      30% { transform: scale(1); opacity: 0.8; }
+      45% { transform: scale(1.15); opacity: 0.95; }
+      60% { transform: scale(1); opacity: 0.8; }
+    }
 
-    #p5-canvas, #p5-canvas-container, main, .p5Canvas, #defaultCanvas0 {
+    #viz-container, #viz-container * {
       position: fixed; top: 0; left: 0; z-index: 5;
       pointer-events: none !important;
-      touch-action: none !important;
     }
 
     .lil-gui.root {
       z-index: 10000 !important;
-      position: fixed !important;
-      top: 0 !important;
-      right: 0 !important;
-      margin: 0 !important;
+      right: 0 !important; margin: 0 !important;
       width: 240px !important;
-      pointer-events: auto !important;
-      touch-action: auto !important;
-    }
-    .lil-gui * {
-      pointer-events: auto !important;
+      touch-action: pan-y !important;
     }
     .lil-gui .controller {
-      touch-action: none !important;
-    }
-    .lil-gui input[type="range"],
-    .lil-gui .slider,
-    .lil-gui input,
-    .lil-gui select {
       touch-action: none !important;
     }
 
     #overlay .doc-link {
       margin-top: 12px; font-size: 11px; letter-spacing: 1px;
-      color: rgba(200,180,255,0.3); cursor: pointer;
-      border-bottom: 1px solid rgba(200,180,255,0.15);
+      color: rgba(220,220,220,0.3); cursor: pointer;
+      border-bottom: 1px solid rgba(220,220,220,0.15);
       transition: color 0.3s;
     }
-    #overlay .doc-link:hover { color: rgba(200,180,255,0.6); }
+    #overlay .doc-link:hover { color: rgba(220,220,220,0.6); }
 
     #doc-overlay {
       position: fixed; top: 0; left: 0; width: 100%; height: 100%;
       background: rgba(0,0,0,0.95); z-index: 20000;
       display: none; overflow-y: scroll; -webkit-overflow-scrolling: touch;
-      font-family: monospace; color: rgba(200,180,255,0.7);
+      font-family: monospace; color: rgba(220,220,220,0.7);
     }
     #doc-overlay.visible { display: block; }
     #doc-content {
@@ -137,36 +142,36 @@
     }
     #doc-content h2 {
       font-size: 13px; letter-spacing: 3px; text-transform: uppercase;
-      color: rgba(200,180,255,0.5); margin: 36px 0 12px; border: none;
+      color: rgba(220,220,220,0.5); margin: 36px 0 12px; border: none;
     }
     #doc-content h2:first-child { margin-top: 0; }
-    #doc-content p { font-size: 12px; margin: 8px 0; color: rgba(200,180,255,0.55); }
+    #doc-content p { font-size: 12px; margin: 8px 0; color: rgba(220,220,220,0.55); }
     #doc-content .diagram {
-      background: rgba(200,180,255,0.04); border: 1px solid rgba(200,180,255,0.1);
+      background: rgba(220,220,220,0.04); border: 1px solid rgba(220,220,220,0.1);
       border-radius: 6px; padding: 16px; margin: 16px 0;
       font-size: 11px; line-height: 1.6; white-space: pre; overflow-x: auto;
-      color: rgba(200,180,255,0.6);
+      color: rgba(220,220,220,0.6);
     }
-    #doc-content .diagram em { color: rgba(200,180,255,0.9); font-style: normal; }
+    #doc-content .diagram em { color: rgba(220,220,220,0.9); font-style: normal; }
     #doc-content .param-grid {
       display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px;
       margin: 12px 0; font-size: 11px;
     }
-    #doc-content .param-grid span { color: rgba(200,180,255,0.4); }
-    #doc-content .param-grid em { color: rgba(200,180,255,0.75); font-style: normal; }
+    #doc-content .param-grid span { color: rgba(220,220,220,0.4); }
+    #doc-content .param-grid em { color: rgba(220,220,220,0.75); font-style: normal; }
     #doc-content .journey-list {
       display: grid; grid-template-columns: auto 1fr; gap: 2px 12px;
       margin: 12px 0; font-size: 11px;
     }
-    #doc-content .journey-list .num { color: rgba(200,180,255,0.3); text-align: right; }
-    #doc-content .journey-list .name { color: rgba(200,180,255,0.6); }
+    #doc-content .journey-list .num { color: rgba(220,220,220,0.3); text-align: right; }
+    #doc-content .journey-list .name { color: rgba(220,220,220,0.6); }
     .doc-close {
       position: fixed; left: 50%; transform: translateX(-50%); z-index: 20001;
       font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
-      color: rgba(200,180,255,0.4); cursor: pointer;
+      color: rgba(220,220,220,0.4); cursor: pointer;
       display: none; font-family: monospace;
     }
-    .doc-close:hover { color: rgba(200,180,255,0.8); }
+    .doc-close:hover { color: rgba(220,220,220,0.8); }
     #doc-close-top {
       top: 0; padding: 24px 30px;
       background: linear-gradient(rgba(0,0,0,0.95) 30%, transparent);
@@ -192,7 +197,6 @@
 <body>
   <div id="top-bar">
     <button id="gui-toggle-btn" title="Config">&#9881;</button>
-    <button id="spk-btn" class="set-btn" title="Altavoz / Auriculares">&#127911;</button>
     <button class="set-btn active" data-set="cristal" style="display:none;">CRISTAL <small style="opacity:0.5;font-size:8px">432</small></button>
     <button id="rec-btn" class="set-btn" title="Grabar 30s WAV" style="display:none;">&#9679;</button>
     <button id="mute-btn" class="set-btn" title="Mute" style="display:none;">&#9836;</button>
@@ -201,16 +205,24 @@
   <div id="overlay">
     <div class="om">&#2384;</div>
     <div class="desc">
-      Este es un <em>instrumento generativo test 6 </em> que compone
+      Este es un <em>instrumento generativo</em> que compone
       música meditativa en tiempo real.
+      No reproduce audio — lo crea desde cero, nota a nota.
       <div class="sep"></div>
-      Dos drones continuos crean un fondo vivo
-      que nunca se detiene. Sobre ellos, dos melodías independientes
-      conversan en escalas puras, nacen claras y se desvanecen
-      hasta fundirse con el drone.
+      Un drone continuo, modelado sobre cuencos cantantes
+      Rin y Dobachi, forma el cimiento. Cinco capas de
+      parciales — <em>earth, mystery, body, heart, shimmer</em> —
+      aportan gravedad, misterio, calidez, canto y brillo.
+      Una segunda marea tonal se entreteje creando batidos lentos.
       <div class="sep"></div>
-      Un director invisible trae y lleva los sonidos como olas.
-      Cada ciclo puede cambiar de frecuencia.
+      Dos melodías independientes conversan en escalas puras.
+      Cada nota nace clara y se desvanece hasta fundirse
+      con el drone — el delay oscurece cada eco hasta
+      que la nota se convierte en fondo.
+      <div class="sep"></div>
+      Un director invisible recorre 16 etapas como un
+      arco meditativo: despertar, apertura, corazón, vuelo,
+      silencio… y vuelta a empezar en otra frecuencia.
       Nada se repite exactamente. Nada termina.
       <div class="sep"></div>
       Los organismos visuales respiran con la música.
@@ -224,6 +236,7 @@
       y sus lecturas son aproximadas — aquí solo
       sirven para dar vida a la música.
       <div class="sep"></div>
+      Cada arranque elige una frecuencia diferente.
       Cada escucha es única.
       Déjate llevar.
     </div>
@@ -241,7 +254,7 @@
  carrier (triangle)
  + sub (hz/2)        |
  + fifth (hz*1.5)    +--&gt; legacyGain --+--&gt; dry ---+
- + pads              |                 +--&gt; wet ---+
+ + pads (beating)    |                 +--&gt; wet ---+
                                                    |
 <em>DRONE 2 — Marea</em>                          reverb 9s
  root + fifth + sub                                |
@@ -249,53 +262,79 @@
  + AM breathing -----+--&gt; d2master ----+--&gt; dry ---+
                                        +--&gt; wet ---+
                                                    |
-<em>MODOS Rin/Dobachi</em>                                 |
- 14 parciales seno                                 |
- + AM lenta                                        v
- --&gt; directorGain                           +------------+
- --&gt; panner                                 |   MASTER   |
- --&gt; warmFilter -------&gt; modalMaster ------&gt;|   limiter  |
-                                            |   --&gt; out  |
-<em>MELODIA 1 + 2</em>                              +------------+
- osc seno + bell FM                                ^
- --&gt; envelope ADSR                                 |
- +--&gt; dry (0.45) --------&gt; melBus                  |
- +--&gt; wet (0.45) --&gt; delay 550ms                   |
-      LP 1600Hz feedback                           |
-      (cada eco mas oscuro)                        |
-      --&gt; melBus --&gt; shimmer ----------------------+
-                                                   |
-<em>ATMOSFERA</em>                                         |
- brown noise (1/f2)                                |
- --&gt; LP 180Hz --&gt; texGain ------------------------+</div>
+<em>MODOS Rin/Dobachi — 5 capas</em>                       |
+ 14 parciales seno agrupados en:                   |
+   EARTH   (fundamental + beating + oct)           |
+   MYSTERY (sub-fundamentales tibetanos)           v
+   BODY    (modos 2.6x, 4.9x — calidez)   +------------+
+   HEART   (modo 7.8x — canto)            |   MASTER   |
+   SHIMMER (modos 11x+ — destellos)       |   HP 55Hz  |
+ + AM lenta compartida                     |   limiter  |
+ --&gt; modeGain (actor boost)                |   --&gt; out  |
+ --&gt; directorGain                          +------------+
+ --&gt; panner --&gt; modalMaster                      ^
+   +--&gt; warmFilter (LP ~460Hz) --&gt; master        |
+   +--&gt; shimmerFilter (2-8kHz) --&gt; master        |
+                                                  |
+<em>MELODIA 1 + 2</em>                                    |
+ osc seno + bell FM                               |
+ --&gt; envelope ADSR                                |
+ +--&gt; dry (0.45) --------&gt; melBus                 |
+ +--&gt; wet (0.45) --&gt; delay 550ms                  |
+      LP 1600Hz feedback                          |
+      (cada eco más oscuro — se funde con drone)  |
+      --&gt; melBus --&gt; shimmer ---------------------+
+                                                  |
+<em>ATMOSFERA</em>                                        |
+ brown noise (1/f²)                               |
+ --&gt; LP 180Hz --&gt; texGain -----------------------+</div>
 
       <h2>Parámetros principales</h2>
       <div class="param-grid">
-        <span><em>Frecuencia</em></span> <span>Nota base del instrumento (Solfeggio)</span>
+        <span><em>Frecuencia</em></span> <span>Nota base Solfeggio (aleatoria al arrancar)</span>
         <span><em>Volumen</em></span> <span>Volumen general del drone</span>
         <span><em>Calidez</em></span> <span>Filtro LP — más alto = más brillante</span>
         <span><em>Espacio</em></span> <span>Mezcla dry/reverb — más = más lejano</span>
         <span><em>Profundidad</em></span> <span>Sub-octava — gravedad del drone</span>
         <span><em>Apertura</em></span> <span>Quinta justa — amplitud armónica</span>
         <span><em>Cuenco</em></span> <span>Volumen de los 14 modos Rin/Dobachi</span>
-        <span><em>Cosmos</em></span> <span>Textura de ruido marrón — fondo cósmico</span>
-        <span><em>Marea vol</em></span> <span>Segundo drone con drift — grano orgánico</span>
-        <span><em>Marea mov</em></span> <span>Cents de desafinación — beating lento</span>
+      </div>
+
+      <h2>El cuenco cantante</h2>
+      <p>Un cuenco cantante real (Rin o Dobachi, los cuencos japoneses de los templos budistas) no vibra a una sola frecuencia. Cuando lo golpeas con un mazo de fieltro, se activan múltiples modos de vibración simultáneos — cada uno a su propia frecuencia, con su propia intensidad y velocidad de decaimiento. Estos modos NO son armónicos simples (2x, 3x, 4x…) sino <em>inarmónicos</em>: 2.635x, 4.91x, 7.76x, 11.15x. Esa inarmoni­cidad sutil es lo que da al cuenco su carácter único, diferente a cualquier instrumento occidental.</p>
+      <p>Este instrumento sintetiza digitalmente 14 de esos modos parciales a partir de datos acústicos reales de cuencos Rin. Cada modo tiene un par ligeramente desafinado (beating pair) que crea pulsaciones lentas — el cuenco «respira». Los modos se agrupan en 5 capas según su registro.</p>
+
+      <h2>Capas del cuenco</h2>
+      <p>A nivel 1 suenan con su balance natural. Subir a 2-3 reduce la atenuación y amplifica esa capa hasta hacerla protagonista.</p>
+      <div class="param-grid">
+        <span><em>Earth</em></span> <span>Fundamental + octava — el suelo, siempre presente</span>
+        <span><em>Mystery</em></span> <span>Sub-fundamentales tibetanos — apariciones misteriosas</span>
+        <span><em>Body</em></span> <span>Modos 2.6x y 4.9x — el cuerpo cálido del cuenco</span>
+        <span><em>Heart</em></span> <span>Modo 7.8x — el canto, el corazón del cuenco</span>
+        <span><em>Shimmer</em></span> <span>Modos 11x+ — brillo efímero, destellos</span>
+        <span><em>Apertura brillo</em></span> <span>Abre el filtro de agudos para las capas altas</span>
       </div>
 
       <h2>Melodías</h2>
-      <p>Dos voces independientes con su propio estilo de frases, escala, octava y timbre. La melodía 2 siempre es más sutil y espera a que la primera termine antes de hablar.</p>
+      <p>Dos voces independientes con su propio estilo de frases, escala, octava y timbre. La melodía 2 siempre es más sutil y espera a que la primera termine antes de hablar. El delay oscurece cada eco hasta que la nota se convierte en parte del drone.</p>
       <div class="param-grid">
         <span><em>Estilo/Frases</em></span> <span>Contemplativo, Narrativo, Campana, Ondulante, Espacial</span>
-        <span><em>Escala (mel2)</em></span> <span>Pentatónica, Pura, Luminosa, Profunda, Quintas</span>
+        <span><em>Escala</em></span> <span>Pentatónica, Pura, Luminosa, Profunda, Quintas</span>
         <span><em>Intervalo</em></span> <span>Segundos entre frases — más = más espacio</span>
         <span><em>Cola</em></span> <span>Duración del decay — más = más etérea</span>
         <span><em>Madera/Cristal</em></span> <span>Timbre: cálido orgánico vs brillante puro</span>
         <span><em>Shimmer</em></span> <span>Chorus sutil — añade movimiento a las notas</span>
       </div>
 
+      <h2>Marea y atmósfera</h2>
+      <div class="param-grid">
+        <span><em>Marea vol</em></span> <span>Segundo drone con drift — grano orgánico</span>
+        <span><em>Marea mov</em></span> <span>Cents de desafinación — beating lento</span>
+        <span><em>Atmósfera</em></span> <span>Brown noise cósmico — rumble interestelar sutil</span>
+      </div>
+
       <h2>El Director — 16 etapas</h2>
-      <p>Un compositor invisible recorre 16 etapas en ciclo (~6-7 min). Cada etapa activa diferentes grupos de parciales del cuenco a distintos volúmenes, creando un arco meditativo.</p>
+      <p>Un compositor invisible recorre 16 etapas en ciclo (~6-7 min). Cada etapa activa diferentes capas del cuenco a distintos volúmenes, creando un arco meditativo. Los controles de capas amplifican lo que el Director trae.</p>
       <div class="journey-list">
         <span class="num">1</span> <span class="name">despertar — un susurro del fundamental, estás aquí</span>
         <span class="num">2</span> <span class="name">aliento — el cuerpo respira, primeras notas tímidas</span>
@@ -327,13 +366,13 @@
   <div id="journey-info">
     <span id="v-journey">--</span> <span id="v-freq" style="opacity:0.5;">432 Hz</span>
   </div>
-  <div id="headphones-hint">&#127911;</div>
+  <!-- headphones hint eliminado -->
   <div id="sensor-info">
+    <span id="v-human" class="heartbeat">&#9679;</span>
     <span>&#9829; <span class="val" id="v-hr">--</span></span>
     <span>resp: <span class="val" id="v-br">--</span></span>
     <span>lux: <span class="val" id="v-lux">--</span></span>
     <span>dist: <span class="val" id="v-dist">--</span></span>
-    <span id="v-human" style="display:none;">&#9679;</span>
   </div>
 
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
@@ -472,8 +511,7 @@
         domBR.textContent = sensor.br.toFixed(1) + ' /m';
         domLux.textContent = sensor.lux.toFixed(0) + ' lx';
         domDist.textContent = sensor.dist.toFixed(0) + ' cm';
-        domHuman.style.opacity = '1';
-        domHuman.style.color = '#80ff90';
+        domSensorInfo.classList.add('active');
 
         updateFromSensor();
       }, 300);
@@ -482,7 +520,6 @@
     function stopDemo() {
       if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
       sensorActive = false;
-      // Volver a estado neutro (sin modulacion biometrica)
       if (synth.ctx) {
         smooth(synth.breathLFO.frequency, 0.25, 0.3);
         updateSynthParams();
@@ -491,8 +528,7 @@
       domBR.textContent = '--';
       domLux.textContent = '--';
       domDist.textContent = '--';
-      domHuman.style.opacity = '0.3';
-      domHuman.style.color = '';
+      domSensorInfo.classList.remove('active');
     }
 
     // --- Synth state ---
@@ -505,6 +541,7 @@
     const domLux = document.getElementById('v-lux');
     const domDist = document.getElementById('v-dist');
     const domHuman = document.getElementById('v-human');
+    const domSensorInfo = document.getElementById('sensor-info');
 
     // Escala exponencial: w=0→5000Hz(bright), w=0.5→1100Hz, w=0.6→830Hz(Meditative Mind), w=1→250Hz
     function warmthToHz(w) { return 250 * Math.pow(20, 1 - w); }
@@ -767,27 +804,9 @@
       synth.limiter.attack.value = 0.005;
       synth.limiter.release.value = 0.15;
 
-      // Cadena speaker — solo proteccion, sin boosts (menos procesado = mejor en altavoces)
-      synth.spkHP = ctx.createBiquadFilter();
-      synth.spkHP.type = 'highpass';
-      synth.spkHP.frequency.value = 100;   // cortar sub-graves que el altavoz no puede
-      synth.spkHP.Q.value = 0.7;
-      synth.spkLimiter = ctx.createDynamicsCompressor();
-      synth.spkLimiter.threshold.value = -10;
-      synth.spkLimiter.knee.value = 8;
-      synth.spkLimiter.ratio.value = 8;
-      synth.spkLimiter.attack.value = 0.003;
-      synth.spkLimiter.release.value = 0.12;
-      synth.spkCeiling = ctx.createGain();
-      synth.spkCeiling.gain.value = 0.7;
-      // Cadena: HP → limiter → ceiling → salida
-      synth.spkHP.connect(synth.spkLimiter);
-      synth.spkLimiter.connect(synth.spkCeiling);
-      synth.spkCeiling.connect(ctx.destination);
-
-      // Por defecto: modo altavoz en movil
-      synth.analyser.connect(synth.spkHP);
-      synth.speakerMode = true;
+      // Cadena directa: analyser → limiter → destination
+      synth.analyser.connect(synth.limiter);
+      synth.limiter.connect(ctx.destination);
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
 
@@ -805,11 +824,8 @@
         .concat(synth.modes)
         .forEach(function(o) { o.start(); });
 
-      // Fade in — arranca en modo altavoz
-      smooth(synth.master.gain, P.masterVol * 0.65, 1.0);
-      // Marcar boton como altavoz activo
-      var spkBtn = document.getElementById('spk-btn');
-      if (spkBtn) { spkBtn.textContent = '🔈'; spkBtn.classList.add('active'); }
+      // Fade in
+      smooth(synth.master.gain, P.masterVol, 1.0);
 
       // Solo melodia 1 (sin mel2)
       synth.melTimer = setTimeout(playMelodyNote, 3000);
@@ -849,6 +865,7 @@
         { name: 'silencio', actors: { earth: 0.14 }, duration: [16, 24], melScale: 0.1 },
       ];
 
+      synth.journey = JOURNEY;
       synth.director = { journeyIdx: 0, cycle: 0, actors: actorDefs, melScale: 0.5, timer: null };
 
       function directorTickMobile() {
@@ -1546,28 +1563,9 @@
       synth.limiter.attack.value = 0.01;
       synth.limiter.release.value = 0.25;
 
-      // === Speaker — solo proteccion, sin boosts (menos procesado = mejor) ===
-      synth.spkHP = ctx.createBiquadFilter();
-      synth.spkHP.type = 'highpass';
-      synth.spkHP.frequency.value = 120;
-      synth.spkHP.Q.value = 0.7;
-      synth.spkLimiter = ctx.createDynamicsCompressor();
-      synth.spkLimiter.threshold.value = -10;
-      synth.spkLimiter.knee.value = 8;
-      synth.spkLimiter.ratio.value = 8;
-      synth.spkLimiter.attack.value = 0.003;
-      synth.spkLimiter.release.value = 0.12;
-      synth.spkCeiling = ctx.createGain();
-      synth.spkCeiling.gain.value = 0.6;
-      // Cadena speaker: HP → limiter → ceiling
-      synth.spkHP.connect(synth.spkLimiter);
-      synth.spkLimiter.connect(synth.spkCeiling);
-      synth.spkCeiling.connect(ctx.destination);
-
-      // Por defecto: modo auriculares (analyser → limiter → out)
+      // Cadena directa: analyser → limiter → destination
       synth.analyser.connect(synth.limiter);
       synth.limiter.connect(ctx.destination);
-      synth.speakerMode = false;
 
       synth.fftData = new Uint8Array(synth.analyser.frequencyBinCount);
 
@@ -1721,6 +1719,7 @@
         }
       ];
 
+      synth.journey = JOURNEY; // exponer para updateSynthParams
       synth.director = {
         journeyIdx: 0,     // donde estamos en el viaje
         cycle: 0,          // cuantos ciclos completos
@@ -1921,12 +1920,24 @@
           var ratio = synth.modeRatios[i];
           var baseGain = synth.modeBaseGains[i];
           var volatility = synth.modeVolatilities[i];
+          // Determinar a que actor pertenece este modo
+          var actorBoost = 1.0;
+          if (ratio <= 1.01 || (ratio > 1.99 && ratio < 2.01)) actorBoost = P.actorEarth;
+          else if (ratio < 2) actorBoost = P.actorMystery;
+          else if (ratio < 6.5) actorBoost = P.actorBody;
+          else if (ratio < 9.5) actorBoost = P.actorHeart;
+          else actorBoost = P.actorShimmer;
           // Brightness: balance grave/agudo
           var brightScale = Math.pow(P.modalBright * 2, Math.log2(ratio || 1));
           brightScale = Math.min(brightScale, 2.0);
           // Decay: amortiguamiento de modos altos
           var decayScale = Math.pow(1 - P.modalDecay, Math.log2(ratio || 1));
-          var finalGain = baseGain * brightScale * decayScale;
+          var attenuation = brightScale * decayScale;
+          // Actor boost: a 1x=normal, a 3x=casi sin atenuacion (como en test2)
+          // Interpola entre atenuacion completa y sin atenuacion
+          var t = Math.min((actorBoost - 1) / 2, 1); // 1→0, 2→0.5, 3→1
+          var effectiveAtt = attenuation * (1 - t) + 1.0 * t;
+          var finalGain = baseGain * effectiveAtt * actorBoost;
           smooth(g.gain, finalGain, 0.5);
           // AM depth proporcional a volatilidad del modo
           if (synth.modeAMScales[i]) {
@@ -1949,12 +1960,12 @@
         }
       }
       // Capas del cuenco — aplicar multiplicadores inmediatamente
-      if (synth.modeDirectorGains && synth.director && synth.director.actors) {
+      if (synth.modeDirectorGains && synth.director && synth.director.actors && synth.journey) {
         var actorMultipliers = {
           earth: P.actorEarth, mystery: P.actorMystery, body: P.actorBody,
           heart: P.actorHeart, shimmer: P.actorShimmer
         };
-        var step = JOURNEY[Math.max(0, synth.director.journeyIdx - 1)] || JOURNEY[0];
+        var step = synth.journey[Math.max(0, synth.director.journeyIdx - 1)] || synth.journey[0];
         Object.keys(synth.director.actors).forEach(function(actorName) {
           var actor = synth.director.actors[actorName];
           var base = step.actors[actorName] || 0;
@@ -1964,14 +1975,18 @@
           });
         });
       }
-      // Shimmer filter — apertura controlable
+      // Shimmer filter — apertura controlable + boost por capas altas
       if (synth.modalShimmerFilter) {
-        var shimmerFreq = 2000 + P.shimmerOpen * 6000; // 2kHz a 8kHz
+        var maxHighBoost = Math.max(P.actorBody, P.actorHeart, P.actorShimmer);
+        var boostExtra = Math.max(0, maxHighBoost - 1) * 0.5; // 0 a 1
+        var shimmerFreq = 2000 + (P.shimmerOpen + boostExtra) * 6000;
+        shimmerFreq = Math.min(shimmerFreq, 10000);
         smooth(synth.modalShimmerFilter.frequency, shimmerFreq, 0.3);
       }
       if (synth.modalShimmerGain) {
-        // Mas abierto = mas ganancia (0.25 a 0.7)
-        smooth(synth.modalShimmerGain.gain, 0.25 + P.shimmerOpen * 0.45, 0.3);
+        var maxHighBoost = Math.max(P.actorBody, P.actorHeart, P.actorShimmer);
+        var boostExtra = Math.max(0, maxHighBoost - 1) * 0.3;
+        smooth(synth.modalShimmerGain.gain, 0.25 + P.shimmerOpen * 0.45 + boostExtra, 0.3);
       }
       // Textural noise layer
       if (synth.texGain) {
@@ -2668,8 +2683,8 @@
         domBR.textContent = sensor.br.toFixed(1) + ' /m';
         domLux.textContent = sensor.lux.toFixed(0) + ' lx';
         domDist.textContent = sensor.dist.toFixed(0) + ' cm';
-        domHuman.style.opacity = sensor.human ? '1' : '0.3';
-        domHuman.style.color = sensor.human ? '#80ff90' : '';
+        if (sensor.human) domSensorInfo.classList.add('active');
+        else domSensorInfo.classList.remove('active');
 
         updateFromSensor();
       } catch (e) { console.error("MQTT parse:", e); }
@@ -2679,6 +2694,10 @@
     document.getElementById('overlay').addEventListener('click', function () {
       if (systemStarted) return;
       this.style.display = 'none';
+      // Frecuencia aleatoria al arrancar
+      var keys = Object.keys(FREQS);
+      P.freqKey = keys[Math.floor(Math.random() * keys.length)];
+      if (gui) gui.controllersRecursive().forEach(c => { if (c.property === 'freqKey') c.updateDisplay(); });
       if (window._isMobile) {
         initSynthMobile();
         console.log('MOBILE: synth ligero (~15 nodos)');
@@ -2690,31 +2709,6 @@
       if (demoMode) startDemo();
     });
 
-    // --- Speaker / Headphones toggle ---
-    document.getElementById('spk-btn').addEventListener('click', function () {
-      if (!synth.ctx) return;
-      synth.speakerMode = !synth.speakerMode;
-      var t = synth.ctx.currentTime;
-      if (synth.speakerMode) {
-        // Modo ALTAVOZ — EQ protector + menos volumen
-        synth.analyser.disconnect();
-        synth.limiter.disconnect();
-        synth.analyser.connect(synth.spkHP);
-        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.65 : 0.75), t, 0.3);
-        this.textContent = '🔈';
-        this.classList.add('active');
-        console.log('Modo ALTAVOZ');
-      } else {
-        // Modo AURICULARES — sin EQ, volumen completo
-        synth.analyser.disconnect();
-        synth.analyser.connect(synth.limiter);
-        synth.limiter.connect(synth.ctx.destination);
-        synth.master.gain.setTargetAtTime(P.masterVol * (window._isMobile ? 0.9 : 1.0), t, 0.3);
-        this.textContent = '🎧';
-        this.classList.remove('active');
-        console.log('Modo AURICULARES');
-      }
-    });
 
     // --- Mute ---
     let muted = false;
@@ -3063,17 +3057,7 @@ void main(){
 
       p.setup = () => {
         var w = window.innerWidth, h = window.innerHeight;
-        const c = p.createCanvas(w, h, p.WEBGL);
-        c.id('p5-canvas');
-        // No usar c.position() — deja que el CSS #p5-canvas controle
-        // Limpiar estilos inline que p5 pueda meter
-        c.elt.style.position = 'fixed';
-        c.elt.style.top = '0';
-        c.elt.style.left = '0';
-        c.elt.style.width = '100%';
-        c.elt.style.height = '100%';
-        c.elt.style.pointerEvents = 'none';
-        c.elt.style.zIndex = '5';
+        p.createCanvas(w, h, p.WEBGL);
         p.pixelDensity(1);
         p.frameRate(mobile ? 15 : 30);
         p.noStroke();
@@ -3129,30 +3113,10 @@ void main(){
       p.windowResized = () => p.resizeCanvas(window.innerWidth, window.innerHeight);
     };
 
-    var p5Viz = new p5(vizSketch);
-    // Neutralizar el wrapper que p5 crea Y el canvas — sin esto captura eventos touch/mouse
-    var p5Canvas = document.getElementById('p5-canvas');
-    if (p5Canvas) {
-      // Desactivar eventos en el canvas
-      p5Canvas.style.pointerEvents = 'none';
-      p5Canvas.style.touchAction = 'none';
-      // Neutralizar el wrapper padre (p5 crea <main> o <div>)
-      var wrapper = p5Canvas.parentElement;
-      if (wrapper && wrapper !== document.body) {
-        wrapper.style.pointerEvents = 'none';
-        wrapper.style.touchAction = 'none';
-        wrapper.style.position = 'fixed';
-        wrapper.style.top = '0';
-        wrapper.style.left = '0';
-        wrapper.style.width = '100%';
-        wrapper.style.height = '100%';
-        wrapper.style.zIndex = '5';
-      }
-      // Eliminar listeners de touch/mouse que p5 registra en el canvas
-      ['touchstart', 'touchmove', 'touchend', 'mousedown', 'mousemove', 'mouseup'].forEach(function(evt) {
-        p5Canvas.addEventListener(evt, function(e) { e.stopPropagation(); }, { passive: true });
-      });
-    }
+    var vizContainer = document.createElement('div');
+    vizContainer.id = 'viz-container';
+    document.body.appendChild(vizContainer);
+    new p5(vizSketch, vizContainer);
   </script>
 
   <script>
